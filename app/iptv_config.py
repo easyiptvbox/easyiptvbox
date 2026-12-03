@@ -376,7 +376,9 @@ def fetch_provider_channels(prov, force=False, max_age_hours=12):
             (time.time() - os.path.getmtime(cache)) < max_age_hours * 3600):
         try:
             with open(cache, "r", encoding="utf-8") as f:
-                return json.load(f)
+                cached = json.load(f)
+            if cached:
+                return cached
         except Exception:
             pass
 
@@ -401,6 +403,8 @@ def fetch_provider_channels(prov, force=False, max_age_hours=12):
             "category_id": str(st.get("category_id", "")),
             "group": cat_names.get(str(st.get("category_id")), "Live"),
         })
+    if not items:       # provider hiccup: never cache an empty list
+        return items
     try:
         with open(cache, "w", encoding="utf-8") as f:
             json.dump(items, f)
@@ -542,7 +546,9 @@ def fetch_provider_movies(prov, force=False, max_age_hours=24):
             (time.time() - os.path.getmtime(cache)) < max_age_hours * 3600):
         try:
             with open(cache, "r", encoding="utf-8") as f:
-                return json.load(f)
+                cached = json.load(f)
+            if cached:
+                return cached
         except Exception:
             pass
 
@@ -567,6 +573,8 @@ def fetch_provider_movies(prov, force=False, max_age_hours=24):
             "group": cat_names.get(str(st.get("category_id")), "Movies"),
             "rating": str(st.get("rating", "")),
         })
+    if not items:       # provider hiccup: never cache an empty list
+        return items
     try:
         with open(cache, "w", encoding="utf-8") as f:
             json.dump(items, f)
@@ -590,7 +598,9 @@ def fetch_provider_series(prov, force=False, max_age_hours=24):
             (time.time() - os.path.getmtime(cache)) < max_age_hours * 3600):
         try:
             with open(cache, "r", encoding="utf-8") as f:
-                return json.load(f)
+                cached = json.load(f)
+            if cached:
+                return cached
         except Exception:
             pass
 
@@ -625,6 +635,8 @@ def fetch_provider_series(prov, force=False, max_age_hours=24):
             "group": cat_names.get(str(st.get("category_id")), "Series"),
             "rating": str(st.get("rating", "")),
         })
+    if not items:       # provider hiccup: never cache an empty list
+        return items
     try:
         with open(cache, "w", encoding="utf-8") as f:
             json.dump(items, f)
@@ -650,7 +662,9 @@ def fetch_series_episodes(prov, series_id, force=False, max_age_hours=24):
             (time.time() - os.path.getmtime(cache)) < max_age_hours * 3600):
         try:
             with open(cache, "r", encoding="utf-8") as f:
-                return json.load(f)
+                cached = json.load(f)
+            if cached:
+                return cached
         except Exception:
             pass
 

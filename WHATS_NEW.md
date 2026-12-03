@@ -2,6 +2,11 @@
 
 Changes and fixes per week, latest on top (last 10 weeks).
 
+## Week of 30 November 2026
+
+**Fixed**
+- **Empty movie categories**: when the provider answered with an empty list (for example while its only connection was busy), the box saved that empty list for a day, so Movies > Browse all movie categories was empty. An empty answer is no longer saved, and an empty saved list is ignored and loaded again.
+
 ## Week of 9 November 2026
 
 **New**

@@ -177,8 +177,18 @@ class ControlServer:
                     body = json.dumps(body).encode()
                 elif isinstance(body, str):
                     body = body.encode()
+                gz = False
+                if (len(body) > 1024 and
+                        (ctype.startswith("text/") or "json" in ctype) and
+                        "gzip" in (self.headers.get("Accept-Encoding") or "")):
+                    import gzip      # big pages / lists are slow over the VPN
+                    body = gzip.compress(body, 5)
+                    gz = True
                 self.send_response(code)
                 self.send_header("Content-Type", ctype)
+                if gz:
+                    self.send_header("Content-Encoding", "gzip")
+                    self.send_header("Vary", "Accept-Encoding")
                 self.send_header("Content-Length", str(len(body)))
                 self.send_header("Cache-Control", "no-store")
                 self.end_headers()
@@ -1158,7 +1168,7 @@ class ControlServer:
 
             def _handle_provider_series(self):
                 import urllib.parse as up
-                from iptv_config import cached_provider_series
+                from iptv_config import search_cached
                 qs = up.parse_qs(self.path.split("?", 1)[1] if "?" in self.path else "")
                 query = (qs.get("q", [""])[0] or "").strip().lower()
                 limit = int(qs.get("limit", ["200"])[0] or 200)
@@ -1172,19 +1182,13 @@ class ControlServer:
                                      "hint": "Type a series name to search."})
                     return
                 # Use the on-disk cache only (never the live URL).
-                series = cached_provider_series(prov)
-                if not series:
+                total, results = search_cached("provider_series.json", query, limit)
+                if not total:
                     self._send(200, {"total": 0, "count": 0, "series": [],
                                      "hint": "No series loaded yet. Press the "
                                              "refresh button to download them."})
                     return
-                results = []
-                for sitem in series:
-                    if all(w in sitem["name"].lower() for w in query.split()):
-                        results.append(sitem)
-                        if len(results) >= limit:
-                            break
-                self._send(200, {"total": len(series), "count": len(results),
+                self._send(200, {"total": total, "count": len(results),
                                  "series": results})
 
             def _handle_provider_search(self):
@@ -2414,14 +2418,19 @@ function addSeries(se,btn){
   btn.textContent='Added'; btn.classList.add('done'); btn.disabled=true;
   renderSeriesAdded();
 }
+let seriesAbort=null;
 async function searchSeries(){
   const q=$('seriesSearch').value.trim();
   const info=$('seriesInfo'); const box=$('seriesResults');
   box.innerHTML='';
+  if(seriesAbort) seriesAbort.abort();      // a newer search replaces the old one
   if(!q){info.textContent='Type a series name to search.';return;}
   info.textContent='Searching series...';
+  const ac=seriesAbort=new AbortController();
+  const slow=setTimeout(()=>{ if(seriesAbort===ac) info.textContent='Still searching... the connection to the box is slow.'; },4000);
+  const giveUp=setTimeout(()=>ac.abort('timeout'),60000);
   try{
-    const r=await fetch('/api/provider/series?limit=200&q='+encodeURIComponent(q));
+    const r=await fetch('/api/provider/series?limit=200&q='+encodeURIComponent(q),{signal:ac.signal});
     const d=await r.json();
     if(!r.ok){info.textContent=d.error||'Search failed';return;}
     if(d.hint){info.textContent=d.hint;return;}
@@ -2439,7 +2448,10 @@ async function searchSeries(){
     });
     if(d.count===0) info.textContent='No series match "'+q+'".';
     watchButton('series',q,box);
-  }catch(e){info.textContent='Search failed: '+e;}
+  }catch(e){
+    if(seriesAbort!==ac) return;             // replaced by a newer search
+    info.textContent=(e&&e.name==='AbortError')?'The search timed out. Check the connection and try again.':'Search failed: '+e;
+  }finally{ clearTimeout(slow); clearTimeout(giveUp); }
 }
 $('seriesBtn').onclick=searchSeries;
 $('seriesSearch').addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchSeries();}});

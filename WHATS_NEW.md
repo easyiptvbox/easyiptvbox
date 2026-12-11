@@ -10,6 +10,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 
 **Fixed**
 - **Help icon on the cards** (issue #28): in the web app, the "?" now sits at the far right of the card title line, and only the "?" opens the help. A tap on the title itself opens or closes the card, so help is no longer opened by accident.
+- **Faster series search over a slow connection** (issue #27): the web app now sends its pages and search results compressed (the page is about 4 times smaller and a series search result about 6 times), the series list stays ready in memory so a search takes a fraction of a second, and an old search is cancelled when you start a new one. If the box does not answer, the search says so after a few seconds and gives up after a minute instead of waiting forever.
 - **Episode progress** (issue #26): in the web app, the Episode list now shows a ✓ in front of watched episodes and ▶ with a percentage (for example ▶ 30%) for episodes you have started; they are green where the browser allows it. On the TV, an episode you have started has the first part of its title in green, as much as you have watched (30% watched: the first 30% of the letters). Watched episodes are green as before.
 
 ## Week of 30 November 2026

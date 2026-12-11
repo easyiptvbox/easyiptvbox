@@ -506,6 +506,35 @@ def movies_in_category(cat_id, name="", prov=None):
     return out
 
 
+_search_idx = {}
+
+
+def search_cached(fname, query, limit):
+    """Search a cached provider list (by name, every word must match).
+    Returns (total, results). The parsed list and the lower-cased names stay
+    in memory until the file changes, so a search takes milliseconds instead of
+    reading and parsing the whole file again."""
+    path = _cache_path(fname)
+    try:
+        mt = os.path.getmtime(path)
+    except OSError:
+        return 0, []
+    ent = _search_idx.get(fname)
+    if ent is None or ent[0] != mt:
+        data = _read_cache_file(fname) or []
+        ent = (mt, data, [str(x.get("name", "")).lower() for x in data])
+        _search_idx[fname] = ent
+    _, data, low = ent
+    words = query.lower().split()
+    out = []
+    for item, name in zip(data, low):
+        if all(w in name for w in words):
+            out.append(item)
+            if len(out) >= limit:
+                break
+    return len(data), out
+
+
 def cached_provider_series(prov):
     """Series from cache only. Returns [] if there is no cache yet."""
     data = _read_cache_file("provider_series.json")

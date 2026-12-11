@@ -61,7 +61,7 @@ other infrared remotes are supported too (see <a href="#remotes">Remotes</a>).</
 <tr><td>BACK</td><td>Go back one step.</td></tr>
 <tr><td>HOME</td><td>Back to the start page (focus on the left menu).</td></tr>
 <tr><td>MENU</td><td>In the left menu: open the power/settings menu. In a live channel grid: refresh the channel pictures.</td></tr>
-<tr><td>VOL + / &minus;</td><td>Volume.</td></tr>
+<tr><td>VOL + / &minus;</td><td>Volume (the number 0 to 10 is shown).</td></tr>
 <tr><td>POWER</td><td>Switches the box off and on (handled by the Argon case).</td></tr>
 </table>
 <p class="tip">While the left menu (Movies / Live / Series) is selected, MENU, BACK or HOME open the menu: <b>Power off</b> (first, so

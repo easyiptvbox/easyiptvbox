@@ -450,12 +450,12 @@ class Player:
         self._command("show-text", text, int(seconds * 1000))
 
     def volume_up(self):
-        self.volume = min(130, self.volume + 5)
-        self._command("add", "volume", 5)
+        self.volume = min(130, self.volume + 10)
+        self._command("set_property", "volume", self.volume)
 
     def volume_down(self):
-        self.volume = max(0, self.volume - 5)
-        self._command("add", "volume", -5)
+        self.volume = max(0, self.volume - 10)
+        self._command("set_property", "volume", self.volume)
 
     def toggle_mute(self):
         self.muted = not self.muted

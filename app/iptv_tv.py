@@ -423,6 +423,14 @@ class App:
         self.message = text
         self.message_until = time.time() + seconds
 
+    def _show_volume(self):
+        """Volume 0-10 (or Mute), on the picture while something plays."""
+        text = ("Mute" if self.player.muted
+                else "Volume %d" % round(self.player.volume / 10.0))
+        self.notify(text)
+        if self.player.is_running():
+            self.player.osd_message(text)
+
     def _live_channels_for_epg(self):
         """(tvg_id, name) for the live channels of ALL profiles: the TV guide
         is shared by every profile."""
@@ -666,11 +674,11 @@ class App:
             return
 
         if a in (ir.VOL_UP,):
-            self.player.volume_up(); self.notify("Volume +"); return
+            self.player.volume_up(); self._show_volume(); return
         if a in (ir.VOL_DOWN,):
-            self.player.volume_down(); self.notify("Volume -"); return
+            self.player.volume_down(); self._show_volume(); return
         if a == "mute":
-            self.player.toggle_mute(); self.notify("Mute"); return
+            self.player.toggle_mute(); self._show_volume(); return
         if self.cfg.simple_mode and self.screen_state in (
                 SCREEN_PLAYING, SCREEN_SIMPLE_MSG):
             self._act_simple(a)

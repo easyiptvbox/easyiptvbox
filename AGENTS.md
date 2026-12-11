@@ -7,7 +7,7 @@ the Pi by running commands through SSH.
 ## Target device
 
 - SSH alias: `pi` (configured in `~/.ssh/config`)
-- Address: `192.168.0.168` (Ethernet) / Wi-Fi IP may differ
+- Address: `192.168.10.76` (Ethernet) / `192.168.10.77` (Wi-Fi); `~/.ssh/config` currently uses the Wi-Fi one. The IP may change
 - User: `iptv`
 - Hostname on device: `iptv1`
 - Auth: key-based, passwordless (laptop's `~/.ssh/id_ed25519`)

@@ -7,6 +7,9 @@ Changes and fixes per week, latest on top (last 10 weeks).
 **New**
 - **Volume number** (issue #31): pressing VOL + or VOL - now shows the volume as a number from 0 to 10 (or "Mute"), also on top of the picture while something plays. Each press changes the volume by one step (before, by half a step).
 
+**Fixed**
+- **Help icon on the cards** (issue #28): in the web app, the "?" now sits at the far right of the card title line, and only the "?" opens the help. A tap on the title itself opens or closes the card, so help is no longer opened by accident.
+
 ## Week of 30 November 2026
 
 **Fixed**

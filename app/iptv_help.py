@@ -89,7 +89,7 @@ colored square is used.</p>
 <ul>
  <li>The box remembers where you stopped and asks to continue.</li>
  <li>New movies and series are added at the top of the list, and whatever you start watching moves to the top.</li>
- <li><b>OK</b> while watching opens the menu: Resume, Audio track, Subtitles, Jump to time, Stop.</li>
+ <li><b>OK</b> while watching opens the menu: Resume, Audio track, Subtitles, Stop. At the bottom is a <b>time line</b> with the time now and the end time: press Down to move onto it, then Left / Right to go back or forward and OK to jump there.</li>
  <li>The audio and subtitle languages you pick are remembered; the most recent available one is chosen automatically next time.</li>
  <li>Episodes you have watched more than 75% of are shown in green; a season turns green when all its episodes are.</li>
 </ul>

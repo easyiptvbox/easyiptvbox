@@ -217,9 +217,9 @@ class App:
         self.scan_menu = False          # "rescan all / only new" prompt open
         self.sm_index = 0               # selected item in the scan prompt
         # movie overlay menu state (only used while watching a movie)
-        self.movie_menu = None     # None | "main" | "audio" | "subs" | "seek"
+        self.movie_menu = None     # None | "main" | "audio" | "subs"
         self.mm_index = 0          # selected item in the movie menu
-        self.seek_target = 0.0     # seconds, while in the seek screen
+        self.seek_target = 0.0     # seconds, where the time line is pointing
         self._movie_url = None     # url of the movie currently playing
         # IR-learn + Wi-Fi wizard state (safe defaults for the redraw signature)
         self._learn_idx = 0
@@ -1592,14 +1592,17 @@ class App:
             self._act_movie_tracklist(a, "audio")
         elif self.movie_menu == "subs":
             self._act_movie_tracklist(a, "subs")
-        elif self.movie_menu == "seek":
-            self._act_movie_seek(a)
 
-    MOVIE_MAIN = ["Resume", "Audio track", "Subtitles", "Jump to time", "Stop"]
+    MOVIE_MAIN = ["Resume", "Audio track", "Subtitles", "Stop"]
+
+    def _on_timeline(self):
+        """The time line at the bottom is the row after the last menu item."""
+        return self.mm_index == len(self.MOVIE_MAIN)
 
     def _open_movie_menu(self):
         self.movie_menu = "main"
         self.mm_index = 0
+        self.seek_target = self.player.time_pos() or 0.0
         self._draw_movie_menu()
 
     def _close_movie_menu(self, resume=True):
@@ -1609,14 +1612,26 @@ class App:
             self.player.set_property("pause", False)
 
     def _act_movie_main(self, a):
-        n = len(self.MOVIE_MAIN)
+        n = len(self.MOVIE_MAIN) + 1       # the menu items and the time line
         if a == ir.UP:
             self.mm_index = (self.mm_index - 1) % n
             self._draw_movie_menu()
         elif a == ir.DOWN:
             self.mm_index = (self.mm_index + 1) % n
             self._draw_movie_menu()
+        elif a in (ir.LEFT, ir.RIGHT) and self._on_timeline():
+            dur = self.player.duration() or 0
+            step = max(30, dur * 0.02)     # ~2% per press, min 30s
+            if a == ir.LEFT:
+                self.seek_target = max(0, self.seek_target - step)
+            else:
+                self.seek_target = min(dur or self.seek_target + step,
+                                       self.seek_target + step)
+            self._draw_movie_menu()
         elif a in (ir.BACK, ir.MENU):
+            self._close_movie_menu(resume=True)
+        elif a == ir.OK and self._on_timeline():
+            self.player.seek_to(self.seek_target)
             self._close_movie_menu(resume=True)
         elif a == ir.OK:
             item = self.MOVIE_MAIN[self.mm_index]
@@ -1628,10 +1643,6 @@ class App:
             elif item == "Subtitles":
                 self.movie_menu = "subs"; self.mm_index = 0
                 self._draw_tracklist("subs")
-            elif item == "Jump to time":
-                self.movie_menu = "seek"
-                self.seek_target = self.player.time_pos()
-                self._draw_seek()
             elif item == "Stop":
                 self._exit_movie(to_channels=True)
 
@@ -1678,22 +1689,6 @@ class App:
                     self.player.osd_message("Subtitles: " + self._track_label(t))
             self.movie_menu = "main"; self.mm_index = 0
             self._draw_movie_menu()
-
-    def _act_movie_seek(self, a):
-        dur = self.player.duration() or 0
-        step = max(30, dur * 0.02)  # ~2% per press, min 30s
-        if a == ir.LEFT:
-            self.seek_target = max(0, self.seek_target - step)
-            self._draw_seek()
-        elif a == ir.RIGHT:
-            self.seek_target = min(dur, self.seek_target + step)
-            self._draw_seek()
-        elif a in (ir.BACK,):
-            self.movie_menu = "main"; self.mm_index = 3
-            self._draw_movie_menu()
-        elif a == ir.OK:
-            self.player.seek_to(self.seek_target)
-            self._close_movie_menu(resume=True)
 
     def _exit_movie(self, to_channels=True):
         # save resume position before stopping
@@ -1751,8 +1746,55 @@ class App:
         return r"\N".join(lines)
 
     def _draw_movie_menu(self):
-        ass = self._ass_menu("Movie", self.MOVIE_MAIN, self.mm_index)
+        on_line = self._on_timeline()
+        ass = self._ass_menu("Movie", self.MOVIE_MAIN,
+                             -1 if on_line else self.mm_index)
         self.player.osd_show(ass)
+        self._draw_timeline(on_line)
+
+    # time line at the bottom of the screen, drawn in a 1280 x 720 space
+    TL_RES = (1280, 720)
+    TL_X0, TL_X1, TL_Y = 236, 1086, 660
+
+    def _draw_timeline(self, selected):
+        dur = self.player.duration() or 0
+        cur = max(0.0, min(self.seek_target, dur) if dur else self.seek_target)
+        frac = (cur / dur) if dur else 0.0
+        x0, x1, y = self.TL_X0, self.TL_X1, self.TL_Y
+        h = 10 if selected else 5            # thicker when selected
+        xm = x0 + int((x1 - x0) * frac)
+        hi = "&H4CC85A&" if selected else "&HE0E0E0&"
+        shapes = (
+            r"{\an7\pos(0,0)\bord0\shad0\p1\c&H707070&}"
+            "m %d %d l %d %d l %d %d l %d %d"
+            r"{\c%s}"
+            "m %d %d l %d %d l %d %d l %d %d"
+            r"{\c%s}"
+            "m %d %d l %d %d l %d %d l %d %d"           # marker
+            r"{\c%s}"
+            "m 64 %d l 92 %d l 64 %d"                   # play icon
+        ) % (x0, y - h, x1, y - h, x1, y + h, x0, y + h,
+             hi, x0, y - h, xm, y - h, xm, y + h, x0, y + h,
+             hi, xm - 3, y - h - 8, xm + 3, y - h - 8, xm + 3, y + h + 8,
+             xm - 3, y + h + 8,
+             hi, y - 15, y, y + 15)
+        self.player.osd_show(shapes, overlay_id=2, res=self.TL_RES)
+        col = r"{\c%s}" % hi
+        self.player.osd_show(
+            r"{\an6\pos(%d,%d)\fs30\bord2\shad0}%s%s"
+            % (x0 - 16, y, col, _fmt_time(cur)),
+            overlay_id=3, res=self.TL_RES)
+        self.player.osd_show(
+            r"{\an4\pos(%d,%d)\fs30\bord2\shad0}%s"
+            % (x1 + 16, y, _fmt_time(dur)),
+            overlay_id=4, res=self.TL_RES)
+        if selected:
+            self.player.osd_show(
+                r"{\an5\pos(640,%d)\fs24\bord2\shad0}"
+                "Left / Right to move, OK to jump" % (y + 42),
+                overlay_id=5, res=self.TL_RES)
+        else:
+            self.player.osd_clear(5)
 
     def _draw_tracklist(self, kind):
         if kind == "audio":
@@ -1767,19 +1809,9 @@ class App:
             labels = ["Off"] + [self._track_label(t) for t in opts]
             title = "Subtitles"
         ass = self._ass_menu(title, labels, self.mm_index)
+        for oid in (2, 3, 4, 5):
+            self.player.osd_clear(oid)
         self.player.osd_show(ass)
-
-    def _draw_seek(self):
-        dur = self.player.duration() or 0
-        cur = self.seek_target
-        bar_len = 30
-        filled = int(bar_len * (cur / dur)) if dur else 0
-        bar = "[" + "=" * filled + "-" * (bar_len - filled) + "]"
-        title = "Jump to time"
-        body = (r"{\an5}{\fs42}{\b1}%s{\b0}\N{\fs34}%s\N%s / %s"
-                r"\N{\fs26}Left / Right to move, OK to jump" % (
-                    title, bar, _fmt_time(cur), _fmt_time(dur)))
-        self.player.osd_show(body)
 
 
     def go_home(self):

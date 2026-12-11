@@ -6,6 +6,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 
 **New**
 - **Volume number** (issue #31): pressing VOL + or VOL - now shows the volume as a number from 0 to 10 (or "Mute"), also on top of the picture while something plays. Each press changes the volume by one step (before, by half a step).
+- **Time line in the movie menu** (issue #24): when you press OK on a movie or episode, a time line now shows at the bottom of the screen: a play symbol, the time now, a bar and the end time. Press Down past Stop to move onto the bar, then Left / Right to go back or forward (about 2% of the film per press) and OK to jump there. This replaces the "Jump to time" entry.
 
 **Fixed**
 - **Help icon on the cards** (issue #28): in the web app, the "?" now sits at the far right of the card title line, and only the "?" opens the help. A tap on the title itself opens or closes the card, so help is no longer opened by accident.

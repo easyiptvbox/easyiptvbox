@@ -21,7 +21,7 @@ class Player:
         # on-screen overlay (movie menu, channel banner): kept alive by
         # osd_tick() so a lost or un-redrawn first update never leaves it
         # invisible
-        self._ov = None            # (id, ass text) currently shown
+        self._ov = {}              # id -> (ass text, (res_x, res_y)) currently shown
         self._ov_n = 0
         self._ov_at = 0.0
 
@@ -422,29 +422,44 @@ class Player:
         self._command("set_property", "sid", sid)
 
     # -- on-screen overlay (ASS) drawn over the video by mpv itself -----
-    def osd_show(self, ass_text, overlay_id=1):
-        self._ov = (overlay_id, ass_text)
+    def osd_show(self, ass_text, overlay_id=1, res=None):
+        """res=(w, h) gives the text its own coordinate space (for \\pos and
+        drawings); without it mpv's default is used."""
+        self._ov[overlay_id] = (ass_text, res)
         self._ov_n = 0
         self._ov_at = time.time() + 0.15
-        self._command("osd-overlay", overlay_id, "ass-events", ass_text)
+        self._send_overlay(overlay_id, ass_text, res)
+
+    def _send_overlay(self, overlay_id, text, res):
+        if res:
+            self._command("osd-overlay", overlay_id, "ass-events", text,
+                          res[0], res[1])
+        else:
+            self._command("osd-overlay", overlay_id, "ass-events", text)
 
     def osd_tick(self):
-        """Re-send the overlay shortly after it was drawn and then now and
-        then while it is shown: mpv sometimes does not draw the first update
+        """Re-send the overlays shortly after they were drawn and then now and
+        then while they are shown: mpv sometimes does not draw the first update
         (for example right after pausing), and a lost update must not leave
         the menu invisible. The text gets a harmless changing comment so mpv
         treats it as new."""
-        ov = self._ov
-        if ov is None or time.time() < self._ov_at:
+        if not self._ov or time.time() < self._ov_at:
             return
         self._ov_n += 1
         self._ov_at = time.time() + (0.3 if self._ov_n < 4 else 2.0)
-        self._command("osd-overlay", ov[0], "ass-events",
-                      ov[1] + "{r%d}" % (self._ov_n % 1000))
+        for oid, (text, res) in list(self._ov.items()):
+            self._send_overlay(oid, text + "{r%d}" % (self._ov_n % 1000), res)
 
-    def osd_clear(self, overlay_id=1):
-        self._ov = None
-        self._command("osd-overlay", overlay_id, "none", "")
+    def osd_clear(self, overlay_id=None):
+        """Remove one overlay, or all of them."""
+        ids = list(self._ov) if overlay_id is None else [overlay_id]
+        if overlay_id is None:
+            ids = sorted(set(ids) | {1})
+            self._ov = {}
+        else:
+            self._ov.pop(overlay_id, None)
+        for oid in ids:
+            self._command("osd-overlay", oid, "none", "")
 
     def osd_message(self, text, seconds=2.0):
         self._command("show-text", text, int(seconds * 1000))
@@ -473,7 +488,7 @@ class Player:
             self.muted = m
 
     def stop(self):
-        self._ov = None
+        self._ov = {}
         self._remember_audio()
         if self._sock:
             try:

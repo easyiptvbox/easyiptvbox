@@ -5,6 +5,9 @@ Changes and fixes per week, latest on top (last 10 weeks).
 ## Week of 7 December 2026
 
 **New**
+- **Search on the TV** (issue #29 and #30): a **Search** row in the left menu (above the QR code), and the Menu button on the Live, Movies and Series pages, open a search with an on-screen keyboard (with æ ø å). It finds your live channels, **programmes in the TV guide** (on now and later, with time and channel), and your movies and series, and shows the results while you type. OK opens a result; for a channel or a programme it starts the channel.
+- **Add a channel to a category** (issue #30): on a channel or programme in the search results, press Menu and pick a category, or make a new one by typing its name. If the category already exists the channel is added to it (also provider categories), otherwise it is created, and it shows on the Live page.
+- **Filter the lists** (issue #29): the Live, Movies and Series pages have a Filter bar on top. Press UP from the first row, then OK to type; only matching categories, movies or series are shown. Back clears the filter.
 - **Volume number** (issue #31): pressing VOL + or VOL - now shows the volume as a number from 0 to 10 (or "Mute"), also on top of the picture while something plays. Each press changes the volume by one step (before, by half a step).
 - **Time line in the movie menu** (issue #24): when you press OK on a movie or episode, a time line now shows at the bottom of the screen: a play symbol, the time now, a bar and the end time. Press Down past Stop to move onto the bar, then Left / Right to go back or forward (about 2% of the film per press) and OK to jump there. This replaces the "Jump to time" entry.
 

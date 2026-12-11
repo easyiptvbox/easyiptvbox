@@ -149,6 +149,9 @@ SCREEN_WIFI_CONNECT = "wifi_connect"  # connecting / result
 SCREEN_SIMPLE_MSG = "simple_msg"    # simple mode: status text (waiting / no channel works)
 SCREEN_PROFILES = "profiles"  # list of profiles to switch between
 SCREEN_PIN = "pin"           # numeric PIN pad to open a protected profile
+SCREEN_SEARCH = "search"     # search everything on the TV (keyboard + results)
+SCREEN_TEXT = "text"         # on-screen keyboard for a filter / a category name
+SCREEN_ADDCAT = "addcat"     # pick the live category a channel is added to
 
 
 class App:
@@ -166,6 +169,12 @@ class App:
         self._ox = 0               # left offset of the content (menu width)
         self.menu_focus = False    # keyboard focus is in the left menu
         self.menu_prof = None      # 0 = the profile row in the menu is highlighted
+        self.menu_search = False   # the search row in the menu is highlighted
+        self._flt = {"live": "", "movies": "", "series": ""}   # list filters
+        self._flt_focus = False    # focus is on the filter bar above a list
+        self._sr = None            # search screen state
+        self._te = None            # text entry state (filter / category name)
+        self._ac = None            # "add channel to category" state
         self.folder_root = None    # Movies playlist while a movie folder is open
         self._folder_index = 0     # position of the open folder in the Movies list
         self._folder_loading = None   # name of the folder being loaded
@@ -679,6 +688,15 @@ class App:
             self.player.volume_down(); self._show_volume(); return
         if a == "mute":
             self.player.toggle_mute(); self._show_volume(); return
+        if self.screen_state == SCREEN_SEARCH:
+            self._act_search(a)
+            return
+        if self.screen_state == SCREEN_TEXT:
+            self._act_text_entry(a)
+            return
+        if self.screen_state == SCREEN_ADDCAT:
+            self._act_addcat(a)
+            return
         if self.cfg.simple_mode and self.screen_state in (
                 SCREEN_PLAYING, SCREEN_SIMPLE_MSG):
             self._act_simple(a)
@@ -784,9 +802,11 @@ class App:
         self.scan_menu = False
         if self.section == "live":
             cats = self._live_cats()
-            self.live_sel = max(0, min(self.live_sel, len(cats) - 1))
-            if cats:
-                self.pl_index = cats[self.live_sel]
+            vis = self._vis("live", [self.cfg.playlists[i].display_name
+                                     for i in cats])
+            self.live_sel = max(0, min(self.live_sel, len(vis) - 1))
+            if vis:
+                self.pl_index = cats[vis[self.live_sel]]
             self.screen_state = SCREEN_PLAYLISTS
         else:
             idx = self._section_playlist(self.section)
@@ -814,21 +834,34 @@ class App:
         if self.menu_prof is not None and not has_prof:
             self.menu_prof = None
         ns = len(SECTIONS)
+        n_all = ns + (1 if has_prof else 0) + 1      # + the search row
         if a in (ir.UP, ir.DOWN):
-            pos = ns if self.menu_prof is not None \
-                else SECTIONS.index(self.section)
-            pos = (pos + (1 if a == ir.DOWN else -1)) % (ns + (1 if has_prof else 0))
+            if self.menu_search:
+                pos = n_all - 1
+            elif self.menu_prof is not None:
+                pos = ns
+            else:
+                pos = SECTIONS.index(self.section)
+            pos = (pos + (1 if a == ir.DOWN else -1)) % n_all
+            self.menu_prof = None
+            self.menu_search = False
             if pos < ns:
-                self.menu_prof = None
                 self.section = SECTIONS[pos]
+                self._flt[self.section] = ""
+                self._flt_focus = False
                 self._save_ui_state()
                 self._enter_section()
+            elif pos == n_all - 1:
+                self.menu_search = True         # OK opens the search
             else:
                 self.menu_prof = 0              # the profile row; OK opens the list
+        elif a == ir.OK and self.menu_search:
+            self._open_search()
         elif a == ir.OK and self.menu_prof is not None:
             self._open_profile_list()
         elif a in (ir.OK, ir.RIGHT):
             self.menu_prof = None
+            self.menu_search = False
             self.menu_focus = False
         elif a in (ir.BACK, ir.MENU, ir.HOME):
             self.open_power_menu()
@@ -961,19 +994,29 @@ class App:
     def _act_playlists(self, a):
         """Live section: grid of category tiles."""
         cats = self._live_cats()
-        if not cats:
+        vis = self._vis("live", [self.cfg.playlists[i].display_name
+                                 for i in cats])
+        if self._flt_act("live", a, len(vis), len(cats)):
+            return
+        if not vis:
             if a in (ir.BACK, ir.LEFT):
                 self.menu_focus = True
             return
-        r = self._poster_nav(a, self.live_sel, len(cats), cols=self.LIVE_COLS)
+        if a == ir.MENU:
+            self._open_search()
+            return
+        self.live_sel = min(self.live_sel, len(vis) - 1)
+        r = self._poster_nav(a, self.live_sel, len(vis), cols=self.LIVE_COLS)
         if r is None:
             self.menu_focus = True
         elif r == "ok":
-            self.pl_index = cats[self.live_sel]
+            self.pl_index = cats[vis[self.live_sel]]
             self.open_playlist(self.pl_index)
+        elif a == ir.UP and r == self.live_sel:
+            self._flt_focus = True               # up from the first row
         else:
             self.live_sel = r
-            self.pl_index = cats[r]
+            self.pl_index = cats[vis[r]]
 
     # -- movie folders (provider movie categories shown as folders) -----------
     @staticmethod
@@ -1033,13 +1076,21 @@ class App:
             return
         inside = self.folder_root is not None
         nf = 0 if inside else len(pl.folders)
-        n = nf + len(pl.channels)
+        names = ([] if inside else [fo.get("name", "") for fo in pl.folders]) \
+            + [c.name for c in pl.channels]
+        vis = list(range(len(names))) if inside else self._vis("movies", names)
+        n = len(vis)
+        if not inside and self._flt_act("movies", a, n, len(names)):
+            return
         if n == 0:
             if a in (ir.BACK, ir.LEFT):
                 if inside:
                     self._close_folder()
                 else:
                     self.menu_focus = True
+            return
+        if a == ir.MENU and not inside:
+            self._open_search()
             return
         self.ch_index = min(self.ch_index, n - 1)
         r = self._poster_nav(a, self.ch_index, n)
@@ -1049,10 +1100,13 @@ class App:
             else:
                 self.menu_focus = True
         elif r == "ok":
-            if self.ch_index < nf:
-                self._open_folder(pl.folders[self.ch_index])
+            ri = vis[self.ch_index]
+            if ri < nf:
+                self._open_folder(pl.folders[ri])
             else:
-                self._open_info(self.ch_index - nf)
+                self._open_info(ri - nf)
+        elif a == ir.UP and r == self.ch_index and not inside:
+            self._flt_focus = True               # up from the first row
         else:
             self.ch_index = r
 
@@ -1345,16 +1399,25 @@ class App:
     # -- series navigation (series -> seasons -> episodes) --------------
     def _act_series(self, a):
         series = self.current_playlist.series
-        n = len(series)
+        vis = self._vis("series", [se["name"] for se in series])
+        n = len(vis)
+        if self._flt_act("series", a, n, len(series)):
+            return
         if n == 0:
             if a in (ir.BACK, ir.LEFT):
                 self.menu_focus = True
             return
+        if a == ir.MENU:
+            self._open_search()
+            return
+        self.series_index = min(self.series_index, n - 1)
         r = self._poster_nav(a, self.series_index, n)
         if r is None:
             self.menu_focus = True
         elif r == "ok":
-            self._open_series_info(self.series_index)
+            self._open_series_info(vis[self.series_index])
+        elif a == ir.UP and r == self.series_index:
+            self._flt_focus = True               # up from the first row
         else:
             self.series_index = r
 
@@ -2150,12 +2213,89 @@ class App:
         ["abc", "SPACE", "DEL", "DONE"],
     ]
 
-    def _kb_layout(self):
+    # layouts for searching / naming: with the Norwegian letters
+    _KBT_LOWER = [
+        list("1234567890"),
+        list("qwertyuiop\u00e5"),
+        list("asdfghjkl\u00f8\u00e6"),
+        list("zxcvbnm,.-"),
+        ["SHIFT", "SYM", "SPACE", "DEL", "DONE"],
+    ]
+    _KBT_UPPER = [
+        list("1234567890"),
+        list("QWERTYUIOP\u00c5"),
+        list("ASDFGHJKL\u00d8\u00c6"),
+        list("ZXCVBNM,.-"),
+        ["SHIFT", "SYM", "SPACE", "DEL", "DONE"],
+    ]
+
+    def _kb_layout(self, text=False):
         if self._kb_mode == "sym":
             return self._KB_SYM
         if self._kb_mode == "upper":
-            return self._KB_UPPER
-        return self._KB_LOWER
+            return self._KBT_UPPER if text else self._KB_UPPER
+        return self._KBT_LOWER if text else self._KB_LOWER
+
+    def _kb_reset(self, mode="lower"):
+        self._kb_mode = mode
+        self._kb_row = 0
+        self._kb_col = 0
+
+    def _kb_key(self, key, text, maxlen=60, autoshift=False):
+        """Apply one pressed key to `text`. Returns (text, done)."""
+        if key == "SHIFT":
+            self._kb_reset("lower" if self._kb_mode == "upper" else "upper")
+        elif key == "SYM":
+            self._kb_reset("sym")
+        elif key == "abc":
+            self._kb_reset("lower")
+        elif key == "SPACE":
+            text += " "
+        elif key == "DEL":
+            text = text[:-1]
+        elif key == "DONE":
+            return text, True
+        else:
+            text += key
+            if autoshift and self._kb_mode == "upper":
+                self._kb_mode = "lower"
+        return text[:maxlen], False
+
+    def _kb_move(self, a, rows):
+        """Arrow keys on the keyboard grid. True when `a` was an arrow."""
+        self._kb_row = min(self._kb_row, len(rows) - 1)
+        self._kb_col = min(self._kb_col, len(rows[self._kb_row]) - 1)
+        if a == ir.UP:
+            self._kb_row = (self._kb_row - 1) % len(rows)
+        elif a == ir.DOWN:
+            self._kb_row = (self._kb_row + 1) % len(rows)
+        elif a == ir.LEFT:
+            self._kb_col = (self._kb_col - 1) % len(rows[self._kb_row])
+        elif a == ir.RIGHT:
+            self._kb_col = (self._kb_col + 1) % len(rows[self._kb_row])
+        else:
+            return False
+        self._kb_col = min(self._kb_col, len(rows[self._kb_row]) - 1)
+        return True
+
+    def _draw_kb_grid(self, rows, left, top, width, kh, font, active=True):
+        """The keyboard keys; the selected one is highlighted when active."""
+        for r, row in enumerate(rows):
+            n = len(row)
+            cw = width // max(1, n)
+            for c, key in enumerate(row):
+                x = left + c * cw
+                y = top + r * kh
+                selected = active and r == self._kb_row and c == self._kb_col
+                pygame.draw.rect(self.surface, SELECT if selected else PANEL,
+                                 (x + 4, y + 4, cw - 8, kh - 10),
+                                 border_radius=8)
+                lbl = {"SPACE": "space", "DEL": "\u232b", "DONE": "Done",
+                       "SHIFT": "\u21e7", "SYM": "123#", "abc": "abc"}.get(
+                           key, key)
+                t = font.render(lbl, True, SELECT_TEXT if selected else TEXT)
+                self.surface.blit(t, (x + cw // 2 - t.get_width() // 2,
+                                      y + (kh - 10) // 2 - t.get_height() // 2 + 4))
 
     def _open_wifi_keyboard(self):
         self._wifi_password = ""
@@ -2212,6 +2352,488 @@ class App:
             self._begin_wifi_connect(password=self._wifi_password)
         else:
             self._wifi_password += key
+
+    # -- text entry (list filter, name of a new category) ----------------
+    def _open_text_entry(self, title, text, on_done, on_cancel, caps=False,
+                         hint="Arrows to move  -  OK to type  -  Back to delete  -  "
+                              "pick Done when finished", maxlen=40):
+        self._te = {"title": title, "text": text, "done": on_done,
+                    "cancel": on_cancel, "hint": hint, "maxlen": maxlen,
+                    "auto": caps}
+        self._kb_reset("upper" if caps else "lower")
+        self.screen_state = SCREEN_TEXT
+        self._last_sig = None
+
+    def _act_text_entry(self, a):
+        te = self._te
+        if te is None:
+            self.screen_state = SCREEN_PLAYLISTS
+            return
+        rows = self._kb_layout(True)
+        if self._kb_move(a, rows):
+            pass
+        elif a == ir.BACK:
+            if te["text"]:
+                te["text"] = te["text"][:-1]
+            else:
+                te["cancel"]()
+        elif a == ir.OK:
+            key = rows[self._kb_row][self._kb_col]
+            te["text"], done = self._kb_key(key, te["text"], te["maxlen"],
+                                            autoshift=te["auto"])
+            if done:
+                te["done"](te["text"].strip())
+        self._last_sig = None
+
+    def _draw_text_entry(self):
+        te = self._te or {"title": "", "text": "", "hint": ""}
+        self._draw_header(te["title"])
+        fld_y = int(self.H * 0.2)
+        pygame.draw.rect(self.surface, PANEL,
+                         (int(self.W * 0.06), fld_y, int(self.W * 0.88),
+                          int(self.H * 0.09)), border_radius=10)
+        t = self._fit(self.f_item, te["text"] + "_", TEXT, self.W * 0.82)
+        self.surface.blit(t, (int(self.W * 0.08), fld_y + int(self.H * 0.015)))
+        self._draw_kb_grid(self._kb_layout(True), int(self.W * 0.06),
+                           int(self.H * 0.34), int(self.W * 0.88),
+                           int(self.H * 0.11), self.f_item)
+        self._draw_hint(te["hint"])
+
+    # -- list filter (bar above the Live / Movies / Series pages) --------
+    def _vis(self, sec, names):
+        """Positions in `names` that match this section's filter."""
+        words = self._flt[sec].casefold().split()
+        if not words:
+            return list(range(len(names)))
+        return [i for i, n in enumerate(names)
+                if all(w in str(n).casefold() for w in words)]
+
+    def _flt_reset_sel(self):
+        self.live_sel = self.series_index = 0
+        if self.folder_root is None:
+            self.ch_index = 0
+
+    def _flt_act(self, sec, a, n, total):
+        """Keys while the filter bar has the focus. True when `a` was used.
+        n = how many items pass the filter, total = how many there are."""
+        if total == 0:
+            self._flt_focus = False
+            return False
+        if n == 0 and self._flt[sec]:
+            self._flt_focus = True        # nothing left to select
+        if not self._flt_focus:
+            return False
+        if a == ir.DOWN and n:
+            self._flt_focus = False
+        elif a == ir.OK:
+            def done(text):
+                self._flt[sec] = text
+                self._flt_reset_sel()
+                self._flt_focus = True
+                self.screen_state = (SCREEN_PLAYLISTS if sec == "live" else
+                                     SCREEN_SERIES if sec == "series" else
+                                     SCREEN_CHANNELS)
+                self._last_sig = None
+
+            def cancel():
+                self.screen_state = (SCREEN_PLAYLISTS if sec == "live" else
+                                     SCREEN_SERIES if sec == "series" else
+                                     SCREEN_CHANNELS)
+                self._last_sig = None
+            self._open_text_entry("Filter %s" % SECTION_LABELS[sec].lower(),
+                                  self._flt[sec], done, cancel)
+        elif a == ir.BACK and self._flt[sec]:
+            self._flt[sec] = ""
+            self._flt_reset_sel()
+            self._flt_focus = False
+        elif a in (ir.BACK, ir.LEFT):
+            self._flt_focus = False
+            self.menu_focus = True
+        elif a == ir.MENU:
+            self._open_search()
+        self._last_sig = None
+        return True
+
+    def _draw_filter_bar(self, left, width, text, focus):
+        h = int(self.H * 0.07)
+        y = int(self.H * 0.025)
+        x = left + int(self.W * 0.03)
+        w = int(width * 0.94)
+        pygame.draw.rect(self.surface, SELECT if focus else PANEL,
+                         (x, y, w, h), border_radius=12)
+        col = SELECT_TEXT if focus else TEXT
+        self._draw_search_icon(x + int(h * 0.55), y + h // 2, int(h * 0.26),
+                               col)
+        label = ("Filter: " + text) if text else "Filter  (press OK to type)"
+        t = self._fit(self.f_small, label, col if text else
+                      (SELECT_TEXT if focus else DIM), w - h * 2)
+        self.surface.blit(t, (x + int(h * 1.1), y + h // 2 - t.get_height() // 2))
+        if text:
+            c = self._fit(self.f_hint, "Back clears",
+                          SELECT_TEXT if focus else DIM, w * 0.2)
+            self.surface.blit(c, (x + w - c.get_width() - 20,
+                                  y + h // 2 - c.get_height() // 2))
+
+    def _draw_search_icon(self, cx, cy, r, color):
+        """A small magnifying glass."""
+        w = max(2, r // 4)
+        c = (cx - r // 3, cy - r // 3)
+        pygame.draw.circle(self.surface, color, c, r, w)
+        d = int(r * 0.7)
+        pygame.draw.line(self.surface, color, (c[0] + d, c[1] + d),
+                         (cx + r, cy + r), w + 1)
+
+    # -- search everything on the TV -------------------------------------
+    def _open_search(self):
+        self.menu_focus = False
+        self.menu_search = False
+        self.menu_prof = None
+        self._flt_focus = False
+        self._kb_reset("lower")
+        self._sr = {"text": "", "zone": "kb", "res": [], "sel": 0,
+                    "index": self._search_index()}
+        self.screen_state = SCREEN_SEARCH
+        self._last_sig = None
+
+    def _close_search(self):
+        self.screen_state = SCREEN_PLAYLISTS
+        self.menu_focus = True
+        self.menu_search = True
+        self._enter_section()
+        self._last_sig = None
+
+    def _search_index(self):
+        """Lower-cased names of everything that can be searched, built once
+        when the search opens (a keystroke is then only a quick scan)."""
+        live, movies, series, seen = [], [], [], set()
+        for pi, pl in enumerate(self.cfg.playlists):
+            if getattr(pl, "is_movies", False):
+                movies += [(c.name.casefold(), pi, ci, c)
+                           for ci, c in enumerate(pl.channels)]
+            elif getattr(pl, "is_series", False):
+                series += [(se["name"].casefold(), pi, ci, se)
+                           for ci, se in enumerate(pl.series)]
+            else:
+                for ci, c in enumerate(pl.channels):
+                    if c.url not in seen:
+                        seen.add(c.url)
+                        live.append((c.name.casefold(), pi, ci, c))
+        # TV guide: guide channel -> first live channel that uses it
+        guide, joined = {}, {}
+        progs = getattr(self.epg, "programmes", {}) or {}
+        for _n, pi, ci, c in live:
+            try:
+                cid = self.epg._resolve(c.tvg_id, c.name)
+            except Exception:
+                cid = None
+            if cid and cid in progs and cid not in guide:
+                guide[cid] = (pi, ci, c)
+                joined[cid] = "\n".join(p[2].casefold() for p in progs[cid])
+        return {"live": live, "movies": movies, "series": series,
+                "guide": guide, "joined": joined}
+
+    @staticmethod
+    def _when(start, stop=None):
+        now = time.time()
+        if start <= now:
+            return "Now" + (" (until %s)" % time.strftime(
+                "%H:%M", time.localtime(stop)) if stop else "")
+        t, n = time.localtime(start), time.localtime(now)
+        day0 = time.mktime((n.tm_year, n.tm_mon, n.tm_mday, 0, 0, 0, 0, 0, -1))
+        days = int((start - day0) // 86400)
+        label = ("Today" if days <= 0 else "Tomorrow" if days == 1 else
+                 time.strftime("%a %d %b", t))
+        return "%s %s" % (label, time.strftime("%H:%M", t))
+
+    def _search_results(self, text):
+        words = text.casefold().split()
+        if not words:
+            return []
+        idx = self._sr["index"]
+        pls = self.cfg.playlists
+        out = []
+
+        def scan(items, kind, tag, limit):
+            k = 0
+            for name, pi, ci, obj in items:
+                if all(w in name for w in words):
+                    title = obj.name if kind != "series" else obj["name"]
+                    sub = tag if kind != "live" else "Live  -  " + \
+                        pls[pi].display_name
+                    out.append({"kind": kind, "title": title, "sub": sub,
+                                "pi": pi, "ci": ci, "ch": obj})
+                    k += 1
+                    if k >= limit:
+                        break
+        scan(idx["live"], "live", "Live", 15)
+        now = time.time()
+        hits = []
+        progs = getattr(self.epg, "programmes", {}) or {}
+        for cid, (pi, ci, c) in idx["guide"].items():
+            if not all(w in idx["joined"][cid] for w in words):
+                continue
+            for start, stop, title in progs.get(cid, ()):
+                if stop > now and all(w in title.casefold() for w in words):
+                    hits.append((start, stop, title, pi, ci, c))
+        hits.sort(key=lambda h: h[0])
+        for start, stop, title, pi, ci, c in hits[:40]:
+            out.append({"kind": "epg", "title": title,
+                        "sub": "%s  -  %s" % (self._when(start, stop), c.name),
+                        "pi": pi, "ci": ci, "ch": c})
+        scan(idx["movies"], "movie", "Movie", 15)
+        scan(idx["series"], "series", "Series", 15)
+        return out
+
+    def _act_search(self, a):
+        sr = self._sr
+        if sr is None:
+            self.screen_state = SCREEN_PLAYLISTS
+            return
+        if a == ir.HOME:
+            self.go_home()
+            return
+        res = sr["res"]
+        if sr["zone"] == "res":
+            if a == ir.UP:
+                sr["sel"] = (sr["sel"] - 1) % len(res)
+            elif a == ir.DOWN:
+                sr["sel"] = (sr["sel"] + 1) % len(res)
+            elif a in (ir.LEFT, ir.BACK):
+                sr["zone"] = "kb"
+            elif a == ir.OK:
+                self._search_open(res[sr["sel"]])
+            elif a == ir.MENU:
+                self._search_add(res[sr["sel"]])
+            self._last_sig = None
+            return
+        rows = self._kb_layout(True)
+        if a == ir.RIGHT and res and \
+                self._kb_col >= len(rows[min(self._kb_row, len(rows) - 1)]) - 1:
+            sr["zone"] = "res"
+        elif self._kb_move(a, rows):
+            pass
+        elif a == ir.BACK:
+            if sr["text"]:
+                sr["text"] = sr["text"][:-1]
+                sr["res"] = self._search_results(sr["text"])
+                sr["sel"] = 0
+            else:
+                self._close_search()
+        elif a == ir.OK:
+            key = rows[self._kb_row][self._kb_col]
+            sr["text"], done = self._kb_key(key, sr["text"], 40)
+            if done:
+                if res:
+                    sr["zone"] = "res"
+            else:
+                sr["res"] = self._search_results(sr["text"])
+                sr["sel"] = 0
+        self._last_sig = None
+
+    def _search_open(self, r):
+        pls = self.cfg.playlists
+        if r["pi"] >= len(pls):
+            return
+        pl = pls[r["pi"]]
+        self.folder_root = None
+        self._folder_loading = None
+        self.menu_focus = False
+        self._flt_focus = False
+        if r["kind"] in ("live", "epg"):
+            self.section = "live"
+            self.current_playlist = pl
+            self.pl_index = r["pi"]
+            self.show_thumbs = self._is_live_category()
+            self.ch_index = r["ci"]
+            self.screen_state = SCREEN_CHANNELS
+            self._grid_play = None
+            self.play_channel(r["ci"])
+        elif r["kind"] == "movie":
+            self.section = "movies"
+            self._flt["movies"] = ""
+            self.current_playlist = pl
+            self.pl_index = r["pi"]
+            self.show_thumbs = False
+            self.ch_index = len(pl.folders) + r["ci"]
+            self.screen_state = SCREEN_CHANNELS
+            self._open_info(r["ci"])
+        else:
+            self.section = "series"
+            self._flt["series"] = ""
+            self.current_playlist = pl
+            self.pl_index = r["pi"]
+            self.series_index = r["ci"]
+            self.screen_state = SCREEN_SERIES
+            self._open_series_info(r["ci"])
+        self._save_ui_state()
+        self._last_sig = None
+
+    def _search_add(self, r):
+        if r["kind"] not in ("live", "epg"):
+            self.notify("Only channels can be added to a category", 3)
+            return
+        self._open_addcat(r["ch"], SCREEN_SEARCH)
+
+    def _draw_search(self):
+        sr = self._sr or {"text": "", "res": [], "sel": 0, "zone": "kb"}
+        self._draw_header("Search")
+        W, H = self.W, self.H
+        left = int(W * 0.06)
+        fy, fh = int(H * 0.15), int(H * 0.08)
+        pygame.draw.rect(self.surface, PANEL,
+                         (left, fy, int(W * 0.88), fh), border_radius=10)
+        self._draw_search_icon(left + int(fh * 0.55), fy + fh // 2,
+                               int(fh * 0.26), DIM)
+        txt = sr["text"] + "_" if sr["zone"] == "kb" else sr["text"]
+        t = self._fit(self.f_item, txt if sr["text"] or sr["zone"] == "kb"
+                      else "", TEXT, W * 0.6)
+        self.surface.blit(t, (left + int(fh * 1.1),
+                              fy + fh // 2 - t.get_height() // 2))
+        if sr["text"]:
+            n = len(sr["res"])
+            c = self.f_hint.render("%d result%s" % (n, "" if n == 1 else "s"),
+                                   True, DIM)
+            self.surface.blit(c, (left + int(W * 0.88) - c.get_width() - 20,
+                                  fy + fh // 2 - c.get_height() // 2))
+        kw = int(W * 0.50)
+        self._draw_kb_grid(self._kb_layout(True), left, int(H * 0.27), kw,
+                           int(H * 0.095), self.f_small,
+                           active=sr["zone"] == "kb")
+        # results
+        rx, rw = left + kw + int(W * 0.03), int(W * 0.88) - kw - int(W * 0.03)
+        top, row_h = int(H * 0.27), int(H * 0.095)
+        res = sr["res"]
+        if not res:
+            msg = ("Type to search channels, the TV guide, movies and series"
+                   if not sr["text"] else "Nothing found")
+            m = self._fit(self.f_small, msg, DIM, rw)
+            self.surface.blit(m, (rx, top + 8))
+        visible = max(1, int(H * 0.60 // row_h))
+        sel = min(sr["sel"], max(0, len(res) - 1))
+        start = max(0, min(sel - visible // 2, max(0, len(res) - visible)))
+        for row, i in enumerate(range(start, min(start + visible, len(res)))):
+            r = res[i]
+            y = top + row * row_h
+            on = sr["zone"] == "res" and i == sel
+            pygame.draw.rect(self.surface, SELECT if on else PANEL,
+                             (rx, y + 2, rw, row_h - 8), border_radius=10)
+            t1 = self._fit(self.f_small, r["title"],
+                           SELECT_TEXT if on else TEXT, rw - 28)
+            t2 = self._fit(self.f_hint, r["sub"],
+                           SELECT_TEXT if on else DIM, rw - 28)
+            gap = (row_h - 8 - t1.get_height() - t2.get_height()) // 2
+            self.surface.blit(t1, (rx + 14, y + 2 + max(1, gap)))
+            self.surface.blit(t2, (rx + 14, y + 2 + max(1, gap) + t1.get_height()))
+        if sr["zone"] == "res":
+            self._draw_hint("OK to open  -  Menu adds a channel to a category"
+                            "  -  Back to the keyboard")
+        else:
+            self._draw_hint("OK to type  -  Right for the results  -  "
+                            "Back to delete  -  Done jumps to the results")
+
+    # -- add a channel to a live category --------------------------------
+    def _open_addcat(self, ch, back):
+        labels, seen = [], set()
+        for i in self._live_cats():
+            nm = self.cfg.playlists[i].display_name
+            if nm.casefold() not in seen:
+                seen.add(nm.casefold())
+                labels.append(nm)
+        self._ac = {"ch": ch, "labels": labels, "sel": 0, "back": back}
+        self.screen_state = SCREEN_ADDCAT
+        self._last_sig = None
+
+    def _act_addcat(self, a):
+        ac = self._ac
+        if ac is None:
+            self.screen_state = SCREEN_PLAYLISTS
+            return
+        n = len(ac["labels"]) + 1             # first row: a new category
+        if a == ir.UP:
+            ac["sel"] = (ac["sel"] - 1) % n
+        elif a == ir.DOWN:
+            ac["sel"] = (ac["sel"] + 1) % n
+        elif a in (ir.BACK, ir.LEFT):
+            self.screen_state = ac["back"]
+        elif a == ir.OK:
+            if ac["sel"] == 0:
+                def done(text):
+                    if text:
+                        self._add_to_category(ac["ch"], text)
+                    else:
+                        self.screen_state = SCREEN_ADDCAT
+
+                def cancel():
+                    self.screen_state = SCREEN_ADDCAT
+                    self._last_sig = None
+                self._open_text_entry(
+                    "Name of the new category", "", done, cancel, caps=True,
+                    hint="If a category with this name exists, the channel is "
+                         "added to it  -  Done to save")
+            else:
+                self._add_to_category(ac["ch"], ac["labels"][ac["sel"] - 1])
+        self._last_sig = None
+
+    def _add_to_category(self, ch, label):
+        """Put one channel in the live category `label`: added to the category
+        when it exists (the same name, or the same short name), else a new
+        category is created."""
+        label = " ".join(label.split())
+        low = label.casefold()
+        back = self._ac["back"] if self._ac else SCREEN_PLAYLISTS
+        fixed = {pl.display_name.casefold() for pl in self.cfg.playlists
+                 if getattr(pl, "is_movies", False)
+                 or getattr(pl, "is_series", False)}
+        if low in fixed or low in ("movies", "series"):
+            self.notify("Choose another name", 3)
+            self.screen_state = SCREEN_ADDCAT
+            return
+        try:
+            from iptv_web import build_config_yaml
+            data = iptv_profiles.read_config_data()
+            pls = data.setdefault("playlists", [])
+            target = None
+            for p in pls:
+                if p.get("is_movies") or p.get("is_series"):
+                    continue
+                names = {str(p.get("alias") or "").strip().casefold(),
+                         str(p.get("name") or "").strip().casefold()}
+                if low in names:
+                    target = p
+                    break
+            entry = {"name": ch.name, "url": ch.url}
+            if ch.logo:
+                entry["logo"] = ch.logo
+            if ch.tvg_id:
+                entry["tvg_id"] = ch.tvg_id
+            have = {c.url for pl in self.cfg.playlists
+                    if pl.display_name.casefold() == low
+                    for c in pl.channels}
+            if ch.url in have:
+                self.notify("%s is already in %s" % (ch.name, label), 4)
+            else:
+                if target is None:
+                    pls.append({"name": label, "channels": [entry]})
+                else:
+                    target.setdefault("channels", []).append(entry)
+                iptv_profiles.write_config_text(build_config_yaml(data))
+                self.cfg = load_config()
+                self._schedule_epg_rebuild()
+                self.notify("Added %s to %s" % (ch.name, label), 4)
+        except Exception as e:
+            self.notify("Could not save: %s" % e, 5)
+        self.screen_state = back
+        if back == SCREEN_SEARCH and self._sr is not None:
+            self._sr["index"] = self._search_index()
+            self._sr["res"] = self._search_results(self._sr["text"])
+        self._last_sig = None
+
+    def _draw_addcat(self):
+        ac = self._ac or {"ch": None, "labels": [], "sel": 0}
+        name = ac["ch"].name if ac["ch"] else ""
+        self._draw_list("Add %s to a category" % name,
+                        ["+  New category..."] + ac["labels"], ac["sel"],
+                        "OK to add  -  Back to cancel")
 
     # -- connecting -----------------------------------------------------
     def _begin_wifi_connect(self, password=None, use_saved=False):
@@ -2844,11 +3466,18 @@ class App:
             self._draw_info()
         elif self.screen_state == SCREEN_SERIES:
             ser = self.current_playlist.series
+            vis = self._vis("series", [se["name"] for se in ser])
             self._draw_poster_grid(
-                "", len(ser),
-                lambda k: (ser[k]["name"], ser[k].get("logo", ""), False),
-                self.series_index, "OK to open  -  Left for menu",
-                empty="No series added yet.", focused=not self.menu_focus)
+                "", len(vis),
+                lambda k: (ser[vis[k]]["name"], ser[vis[k]].get("logo", ""),
+                           False),
+                self.series_index, "OK to open  -  Menu to search  -  "
+                "Left for menu",
+                empty=("Nothing matches the filter." if self._flt["series"]
+                       else "No series added yet."),
+                focused=not self.menu_focus and not self._flt_focus,
+                flt=self._flt["series"] if ser else None,
+                flt_focus=self._flt_focus and not self.menu_focus)
         elif self.screen_state == SCREEN_SEASONS:
             self._draw_list(self.current_series["name"],
                             [s["name"] for s in self.current_seasons],
@@ -2884,6 +3513,12 @@ class App:
             self._draw_profile_list()
         elif self.screen_state == SCREEN_PIN:
             self._draw_pin()
+        elif self.screen_state == SCREEN_SEARCH:
+            self._draw_search()
+        elif self.screen_state == SCREEN_TEXT:
+            self._draw_text_entry()
+        elif self.screen_state == SCREEN_ADDCAT:
+            self._draw_addcat()
         elif self.screen_state == SCREEN_WIFI_CONNECT:
             self._draw_wifi_connect()
         self._draw_message()
@@ -3039,7 +3674,8 @@ class App:
 
     def _draw_poster_grid(self, title, n, get, sel, hint, empty="Nothing here.",
                           cols=6, rows=2, aspect=2 / 3, colored=False,
-                          cover=False, focused=True, subtitle=""):
+                          cover=False, focused=True, subtitle="", flt=None,
+                          flt_focus=False):
         """Grid of tiles. get(i) -> (name, picture, watched); picture is a
         provider URL, a local file path or ''. Colored/dark text tile when
         there is no picture."""
@@ -3052,6 +3688,8 @@ class App:
                                    self.H - st.get_height() - 20))
         left0 = self._ox
         avail_w = self.W - left0
+        if flt is not None:      # the filter bar above the tiles
+            self._draw_filter_bar(left0, avail_w, flt, flt_focus)
         if n == 0:
             msg = self.f_item.render(empty, True, DIM)
             self.surface.blit(msg, (left0 + int(self.W * 0.03),
@@ -3059,6 +3697,8 @@ class App:
             self._draw_hint(hint)
             return
         top = int(self.H * (0.16 if head else 0.06))
+        if flt is not None:
+            top = max(top, int(self.H * 0.115))
         gap = int(self.W * 0.014)
         vgap = int(self.H * 0.025)
         area_w = int(avail_w * 0.94)
@@ -3679,29 +4319,9 @@ class App:
         pw = self.f_item.render(shown + "_", True, TEXT)
         self.surface.blit(pw, (int(self.W * 0.08), fld_y + int(self.H * 0.015)))
         # keyboard grid
-        rows = self._kb_layout()
-        ky = int(self.H * 0.38)
-        kh = int(self.H * 0.11)
-        grid_w = int(self.W * 0.88)
-        left = int(self.W * 0.06)
-        for r, row in enumerate(rows):
-            n = len(row)
-            cw = grid_w // max(1, n)
-            for c, key in enumerate(row):
-                x = left + c * cw
-                y = ky + r * kh
-                selected = (r == self._kb_row and c == self._kb_col)
-                col = SELECT if selected else PANEL
-                pygame.draw.rect(self.surface, col,
-                                 (x + 4, y + 4, cw - 8, kh - 10),
-                                 border_radius=8)
-                lbl = {"SPACE": "space", "DEL": "\u232b", "DONE": "Done",
-                       "SHIFT": "\u21e7", "SYM": "123#", "abc": "abc"}.get(
-                           key, key)
-                tcol = SELECT_TEXT if selected else TEXT
-                t = self.f_item.render(lbl, True, tcol)
-                self.surface.blit(t, (x + cw // 2 - t.get_width() // 2,
-                                      y + (kh - 10) // 2 - t.get_height() // 2 + 4))
+        self._draw_kb_grid(self._kb_layout(), int(self.W * 0.06),
+                           int(self.H * 0.38), int(self.W * 0.88),
+                           int(self.H * 0.11), self.f_item)
         self._draw_hint("Arrows to move  -  OK to type  -  Back to delete  -  "
                         "pick Done to connect")
 
@@ -3811,7 +4431,18 @@ class App:
         # QR code at the bottom of the menu
         qr_px = mw - 4 * pad
         qy = self.H - 24 - qr_px - 6
-        self._draw_menu_profiles(pad, mw, y + int(self.H * 0.01), qy - 14)
+        sh = int(self.H * 0.075)
+        sy = qy - 14 - sh
+        focus = self.menu_focus and self.menu_search
+        pygame.draw.rect(self.surface, SELECT if focus else PANEL,
+                         (pad, sy, mw - 2 * pad, sh - 6), border_radius=12)
+        scol = SELECT_TEXT if focus else TEXT
+        self._draw_search_icon(pad + 20 + sh // 4, sy + (sh - 6) // 2,
+                               sh // 4, scol)
+        st = self._fit(self.f_small, "Search", scol, mw - 2 * pad - sh - 30)
+        self.surface.blit(st, (pad + 40 + sh // 2,
+                               sy + (sh - 6) // 2 - st.get_height() // 2))
+        self._draw_menu_profiles(pad, mw, y + int(self.H * 0.01), sy - 10)
         surf = self._qr_surface(qr_px)
         if surf is not None:
             qx = (mw - qr_px) // 2
@@ -3954,16 +4585,22 @@ class App:
         cats = self._live_cats()
         pls = self.cfg.playlists
 
+        vis = self._vis("live", [pls[i].display_name for i in cats])
+
         def get(k):
-            pl = pls[cats[k]]
+            pl = pls[cats[vis[k]]]
             pic = iptv_livepics.find(iptv_livepics.cat_key(pl.display_name))
             return (pl.display_name, pic or "", False)
         self._draw_poster_grid(
-            "", len(cats), get, self.live_sel,
-            "OK to open  -  Left for menu", cols=self.LIVE_COLS, rows=3,
+            "", len(vis), get, self.live_sel,
+            "OK to open  -  Menu to search  -  Left for menu",
+            cols=self.LIVE_COLS, rows=3,
             aspect=16 / 9, colored=True, cover=True,
-            focused=not self.menu_focus,
-            empty="No live categories configured (see Settings in the app).")
+            focused=not self.menu_focus and not self._flt_focus,
+            empty=("Nothing matches the filter." if self._flt["live"] else
+                   "No live categories configured (see Settings in the app)."),
+            flt=self._flt["live"] if cats else None,
+            flt_focus=self._flt_focus and not self.menu_focus)
 
     def _load_thumb_surface(self, url):
         """Return a cached pygame surface for a channel's thumbnail, or None.
@@ -4042,7 +4679,13 @@ class App:
                 self._draw_hint("Back to cancel")
                 return
 
+            names = [fo.get("name", "") for fo in folders] + \
+                [c.name for c in chans]
+            vis = list(range(len(names))) if inside else \
+                self._vis("movies", names)
+
             def get(k):
+                k = vis[k]
                 if k < nf:
                     fo = folders[k]
                     info = self._folder_info.get(self._folder_key(fo), {})
@@ -4052,12 +4695,16 @@ class App:
                 c = chans[k - nf]
                 return (c.name, c.logo, self.movies.is_watched(c.url))
             self._draw_poster_grid(
-                pl.name if inside else "", nf + len(chans), get,
+                pl.name if inside else "", len(vis), get,
                 self.ch_index,
                 "OK to watch  -  Back for the folders" if inside
-                else "OK to watch  -  Left for menu",
+                else "OK to watch  -  Menu to search  -  Left for menu",
                 empty="No movies in this folder." if inside
-                else "No movies added yet.", focused=not self.menu_focus)
+                else ("Nothing matches the filter." if self._flt["movies"]
+                      else "No movies added yet."),
+                focused=not self.menu_focus and not self._flt_focus,
+                flt=None if inside or not names else self._flt["movies"],
+                flt_focus=self._flt_focus and not self.menu_focus)
             return
         self._draw_header(self.current_playlist.display_name)
         top = int(self.H * 0.18)
@@ -4445,7 +5092,9 @@ class App:
                     self.screen_state not in (SCREEN_PLAYING, SCREEN_LEARN,
                                               SCREEN_WIFI_LIST,
                                               SCREEN_WIFI_KEYBOARD,
-                                              SCREEN_WIFI_CONNECT) and \
+                                              SCREEN_WIFI_CONNECT,
+                                              SCREEN_SEARCH, SCREEN_TEXT,
+                                              SCREEN_ADDCAT) and \
                     not self.player.is_running():
                 self._reload_pending = False
                 self.reload_config()

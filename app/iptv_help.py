@@ -34,6 +34,7 @@ HELP_PAGE = r"""<!DOCTYPE html>
 <nav>
  <a href="#remote">The remote</a>
  <a href="#tv">Using the TV</a>
+ <a href="#search">Search and filter</a>
  <a href="#play">Play tab</a>
  <a href="#movies">Movies</a>
  <a href="#series">TV series</a>
@@ -77,6 +78,7 @@ OK or RIGHT moves into the page, LEFT or BACK moves back to the menu. The box re
 last section and starts there. <b>Live</b> shows your categories as picture tiles; open one to see its
 channels as pictures. Upload your own pictures under Settings &gt; Live thumbnails; otherwise a
 colored square is used.</p>
+<p><b>Search and filter:</b> see <a href="#search">Search and filter</a>.</p>
 <h3>Live TV</h3>
 <ul>
  <li><b>UP / DOWN</b>: previous / next channel.</li>
@@ -147,6 +149,21 @@ Without it VLC opens but shows an error. If VLC isn't listed, open the VLC app o
 pick a series, a season and an episode. &ldquo;Add future results automatically&rdquo; works here too.</p>
 <p>OK on a series (TV), or a tap on it in the Play tab, first shows a <b>fact sheet</b> (description, year, genre,
 rating, cast). On the TV, OK on the sheet opens the seasons.</p>
+</section>
+
+<section id="search"><h2>Search and filter on the TV</h2>
+<ul>
+ <li><b>Filter</b>: on the Live, Movies and Series pages the first row is a <b>Filter</b> bar. Press UP from the
+  first row of tiles, then OK to type; the page then shows only what matches. <b>Back</b> clears the filter.</li>
+ <li><b>Search</b>: the <b>Search</b> row in the left menu (above the QR code), or the <b>Menu</b> button on the
+  Live, Movies and Series pages, opens a search with an on-screen keyboard (with &aelig; &oslash; &aring;). It looks in
+  the names of your live channels, in the <b>TV guide</b> (programmes on now and later, with the time and channel),
+  and in your movies and series. Press <b>Right</b> or pick <b>Done</b> to move to the results, <b>OK</b> opens a
+  result (a channel or programme starts that channel).</li>
+ <li><b>Add a channel to a category</b>: on a channel or programme in the search results, press <b>Menu</b> and choose
+  a category, or <b>New category</b> and type a name. If a category with that name already exists the channel is
+  added to it, otherwise a new category is created. The channel then shows with the others on the Live page.</li>
+</ul>
 </section>
 
 <section id="live"><h2>Live categories</h2>

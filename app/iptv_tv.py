@@ -2866,7 +2866,7 @@ class App:
                             self.episode_index,
                             "OK to play  -  Back to seasons",
                             empty="No episodes.",
-                            green=[self.movies.is_watched(e["url"])
+                            green=[self._episode_progress(e["url"])
                                    for e in eps])
         elif self.screen_state == SCREEN_LOADING:
             self._draw_loading()
@@ -2898,6 +2898,17 @@ class App:
                                 int(self.H * 0.45)))
         self._draw_hint("Please wait  -  Back to cancel")
 
+    def _episode_progress(self, url):
+        """True when watched, a fraction (0..1) of how far it has been
+        watched, or False."""
+        if self.movies.is_watched(url):
+            return True
+        rec = self.movies.get_position(url) or {}
+        dur = rec.get("duration") or 0
+        if dur and rec.get("pos"):
+            return max(0.02, min(0.98, rec["pos"] / float(dur)))
+        return False
+
     def _draw_list(self, title, items, sel, hint, empty="Nothing here.",
                    green=None):
         """Generic vertical list (used for series / seasons / episodes)."""
@@ -2920,11 +2931,19 @@ class App:
             pygame.draw.rect(self.surface, color, (left, y, w, row_h - 12),
                              border_radius=14)
             tcol = SELECT_TEXT if is_sel else TEXT
-            if green and green[i]:
-                tcol = (150, 240, 170) if is_sel else ACCENT
+            gcol = (150, 240, 170) if is_sel else ACCENT
+            g = green[i] if green else False
+            part = g if (isinstance(g, float) and 0 < g < 1) else None
+            if g and part is None:
+                tcol = gcol
             t = self._fit(self.f_item, items[i], tcol, w - 56)
-            self.surface.blit(t, (left + 28,
-                                  y + (row_h - 12) // 2 - t.get_height() // 2))
+            tpos = (left + 28, y + (row_h - 12) // 2 - t.get_height() // 2)
+            self.surface.blit(t, tpos)
+            if part is not None:     # the first part of the letters is green
+                t2 = self._fit(self.f_item, items[i], gcol, w - 56)
+                self.surface.blit(
+                    t2, tpos, (0, 0, int(t2.get_width() * part),
+                               t2.get_height()))
         self._draw_hint(hint)
 
     def _poster_surface(self, src, w, h, cover=False):

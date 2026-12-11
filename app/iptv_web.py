@@ -3077,7 +3077,7 @@ function pSelect(label,options,onpick){
   options.forEach(o=>{
     if(o.group){
       const g=document.createElement('optgroup'); g.label=o.group;
-      o.items.forEach(it=>{const x=document.createElement('option');x.value=it.value;x.textContent=it.text;g.appendChild(x);});
+      o.items.forEach(it=>{const x=document.createElement('option');x.value=it.value;x.textContent=it.text;if(it.color)x.style.color=it.color;g.appendChild(x);});
       sel.appendChild(g);
     }else{
       const x=document.createElement('option'); x.value=o.value; x.textContent=o.text; sel.appendChild(x);
@@ -3266,7 +3266,10 @@ async function loadEpisodes(sid){
       sheet.textContent=t;
     }).catch(()=>{ sheet.textContent=''; });
     const all={};
-    const groups=(d.seasons||[]).map(s=>({group:s.name,items:s.episodes.map(e=>{all[e.id]=e;return {value:e.id,text:e.title};})}));
+    const groups=(d.seasons||[]).map(s=>({group:s.name,items:s.episodes.map(e=>{all[e.id]=e;
+      const pc=Math.round((e.progress||0)*100);
+      const mark=e.watched?'\u2713 ':(pc>0?'\u25B6 '+pc+'%  ':'');
+      return {value:e.id,text:mark+e.title,color:(e.watched||pc>0)?'#3fae5a':''};})}));
     box.appendChild(pSelect('Episode',groups,id=>playItem('episode',id,all[id].title,all[id].ext)));
   }catch(e){ box.textContent='Could not load episodes.'; }
 }

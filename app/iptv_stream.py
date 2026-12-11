@@ -237,6 +237,8 @@ def series_episodes(sid):
     from iptv_config import fetch_series_episodes, load_config
     prov = load_config()._data.get("provider") or {}
     data = fetch_series_episodes(prov, sid)
+    import iptv_movies
+    ms = iptv_movies.MovieState()
     out = []
     for season in data.get("seasons", []):
         eps = []
@@ -244,7 +246,17 @@ def series_episodes(sid):
             it = _item("episode", e["title"], e["url"])
             it["dur"] = int(e.get("duration") or 0)
             _extra[it["id"]] = it
-            eps.append({"id": it["id"], "title": it["name"], "ext": it["ext"]})
+            progress = 0.0
+            if ms.is_watched(e["url"]):
+                progress = 1.0
+            else:
+                rec = ms.get_position(e["url"]) or {}
+                d = rec.get("duration") or it["dur"]
+                if d and rec.get("pos"):
+                    progress = max(0.0, min(0.99, rec["pos"] / float(d)))
+            eps.append({"id": it["id"], "title": it["name"], "ext": it["ext"],
+                        "watched": progress >= 1.0,
+                        "progress": round(progress, 2)})
         out.append({"name": season.get("name", ""), "episodes": eps})
     return {"seasons": out}
 

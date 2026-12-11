@@ -10,6 +10,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 
 **Fixed**
 - **Help icon on the cards** (issue #28): in the web app, the "?" now sits at the far right of the card title line, and only the "?" opens the help. A tap on the title itself opens or closes the card, so help is no longer opened by accident.
+- **Episode progress** (issue #26): in the web app, the Episode list now shows a ✓ in front of watched episodes and ▶ with a percentage (for example ▶ 30%) for episodes you have started; they are green where the browser allows it. On the TV, an episode you have started has the first part of its title in green, as much as you have watched (30% watched: the first 30% of the letters). Watched episodes are green as before.
 
 ## Week of 30 November 2026
 

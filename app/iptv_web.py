@@ -83,7 +83,7 @@ def _current_theme():
         if t == "christmas":
             import iptv_season
             return t if iptv_season.christmas_available() else "dark"
-        return t if t in ("light", "fireplace") else "dark"
+        return t if t in ("light", "fireplace", "pink") else "dark"
     except Exception:
         return "dark"
 
@@ -1436,7 +1436,7 @@ def _clean_theme(t):
     if t == "christmas":
         import iptv_season
         return t if iptv_season.christmas_available() else "dark"
-    return t if t in ("light", "fireplace") else "dark"
+    return t if t in ("light", "fireplace", "pink") else "dark"
 
 
 def _clean_simple_mode(sm):
@@ -1563,6 +1563,26 @@ PAGE = r"""<!DOCTYPE html>
           --field:#0b140f; --tilebg:#0a120d; --btn2:#2f4d3c; --code:#ffe9a8;
           --errbg:#4a1a1a; --errtx:#f4a0a0; --okbg:#1c3d28; --oktx:#a8e6b8; --okbg2:#2a5238; }
   :root[data-theme="christmas"] body { background:linear-gradient(180deg,#0f1c15 0%,#0f1c15 70%,#16301f 100%) fixed; }
+  :root[data-theme="pink"] { --bg:#ffd6e8; --panel:#fff0f6; --accent:#e8267f; --accent2:#12925e;
+          --text:#561038; --dim:#9e527a; --line:#f2a9cb; --panel2:#ffe3ef;
+          --field:#ffffff; --tilebg:#ffe2f0; --btn2:#f7bfd9; --code:#8a1450;
+          --errbg:#fde4e4; --errtx:#a12020; --okbg:#dcf4e4; --oktx:#17652f; --okbg2:#cfeedb; }
+  :root[data-theme="pink"] body { background:radial-gradient(circle at 12% 8%,#ffeaf4 0,transparent 38%),
+          radial-gradient(circle at 88% 92%,#ffb3d6 0,transparent 40%),linear-gradient(180deg,#ffd6e8,#ffc4df) fixed; }
+  :root[data-theme="pink"] body::before { content:""; position:fixed; inset:0; pointer-events:none; z-index:50;
+          background-image:radial-gradient(circle,#fff 0 1.6px,transparent 2.4px),
+            radial-gradient(circle,#ffd05a 0 1.8px,transparent 2.6px),
+            radial-gradient(circle,#e8267f 0 1.4px,transparent 2.2px),
+            radial-gradient(circle,#b98cf0 0 1.5px,transparent 2.3px);
+          background-size:97px 89px,131px 117px,173px 151px,211px 183px;
+          background-position:7px 13px,41px 67px,83px 29px,19px 101px;
+          opacity:.75; animation:pinktw 2.6s ease-in-out infinite alternate; }
+  :root[data-theme="pink"] body::after { content:"\1F380  \1F484  \1F496  \2B50  \2728"; position:fixed; right:.8rem; bottom:.5rem;
+          font-size:1.5rem; letter-spacing:.2rem; opacity:.75; pointer-events:none; z-index:50; }
+  :root[data-theme="pink"] h1::after { content:" \1F380"; }
+  @keyframes pinktw { from { opacity:.35; } to { opacity:.9; } }
+  :root[data-theme="pink"] .tab.active { color:#fff; }
+  :root[data-theme="pink"] .pimg .ptxt { text-shadow:0 1px 2px #0008; }
   :root[data-theme="light"] .tab.active { color:#fff; }
   :root[data-theme="light"] .pimg .ptxt { text-shadow:0 1px 2px #0008; }
   * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
@@ -1895,6 +1915,7 @@ PAGE = r"""<!DOCTYPE html>
         <option value="dark">Dark</option>
         <option value="light">Light</option>
         <option value="fireplace">Fireplace</option>
+        <option value="pink">Pink</option>
         <option value="christmas" id="themeXmas" style="display:none">Christmas</option>
       </select>
       <label>Screensaver on the TV (after no button is pressed on a menu)</label>
@@ -1906,7 +1927,7 @@ PAGE = r"""<!DOCTYPE html>
         <option value="30">After 30 minutes</option>
         <option value="60">After 60 minutes</option>
       </select>
-      <div class="pnote" style="margin-top:.3rem">The screensaver follows the theme: a calm fireplace for Fireplace, a dark
+      <div class="pnote" style="margin-top:.3rem">The screensaver follows the theme: a calm fireplace for Fireplace, a glittering bow with hearts, stars and lipstick for Pink, a dark
         screen with a moving clock for Dark and Light. It never starts while something is playing. Any button ends it.</div>
       <label>Text size on the TV</label>
       <select id="textSize">

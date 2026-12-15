@@ -2,6 +2,11 @@
 
 Changes and fixes per week, latest on top (last 10 weeks).
 
+## Week of 14 December 2026
+
+**New**
+- **Pink theme**: Settings > Appearance > Theme now has **Pink**: light pink colours with dark text, so it is easy to read. Glitter, stars, hearts, ribbon bows and lipsticks float slowly by behind the TV menus (and a bit of glitter over the web app). The screensaver (Settings > Appearance) shows a big glittering bow, a heart, a lipstick and floating stars on a dark rose background. The setting is per profile, like the other themes.
+
 ## Week of 7 December 2026
 
 **New**

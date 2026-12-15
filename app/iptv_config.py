@@ -74,7 +74,7 @@ class Config:
         s = self._data.get("settings") or {}
         self.text_scale = TEXT_SIZES.get(str(s.get("text_size", "large")), 1.3)
         _t = str(s.get("theme", "dark"))
-        self.theme = _t if _t in ("light", "fireplace") else "dark"
+        self.theme = _t if _t in ("light", "fireplace", "pink") else "dark"
         if _t == "christmas":
             import iptv_season
             if iptv_season.christmas_available():

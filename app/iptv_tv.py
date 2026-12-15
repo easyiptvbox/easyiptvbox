@@ -111,6 +111,11 @@ THEMES = {
                       DIM=(148, 168, 154), ACCENT=(232, 194, 90),
                       MENU_BG=(15, 32, 23), TILE_BG=(8, 18, 13),
                       POPUP_BG=(20, 40, 31, 250)),
+    "pink": dict(BG=(255, 214, 232), PANEL=(255, 238, 246), SELECT=(232, 38, 128),
+                 SELECT_TEXT=(255, 255, 255), TEXT=(86, 16, 56),
+                 DIM=(158, 82, 122), ACCENT=(18, 146, 94),
+                 MENU_BG=(255, 194, 222), TILE_BG=(255, 226, 240),
+                 POPUP_BG=(255, 244, 250, 250)),
     "light": dict(BG=(243, 245, 249), PANEL=(224, 229, 238), SELECT=(0, 105, 180),
                   SELECT_TEXT=(255, 255, 255), TEXT=(28, 34, 48),
                   DIM=(95, 104, 120), ACCENT=(30, 140, 75),
@@ -3436,11 +3441,13 @@ class App:
             return
         self.surface.fill(BG)
         self._ox = 0
-        if (self.cfg.theme in ("fireplace", "christmas")
+        if (self.cfg.theme in ("fireplace", "christmas", "pink")
                 and not self.cfg.simple_mode
                 and self.screen_state in SAVER_STATES):
             if self.cfg.theme == "fireplace":
                 self._draw_glow()
+            elif self.cfg.theme == "pink":
+                self._draw_pink_sky(time.time(), 40, 0.9)
             else:
                 self._draw_snow(time.time(), 34, 0.55)
         if self.cfg.simple_mode and self.screen_state in SIMPLE_FALLBACK:
@@ -3967,6 +3974,8 @@ class App:
             return int(self._flicker(t) * 14) + 1
         if self.cfg.theme == "christmas":
             return int(t * 6) + 1             # faint snow on the menus
+        if self.cfg.theme == "pink":
+            return int(t * 6) + 1             # twinkling glitter on the menus
         return 0
 
     IDLE_ANSWER_SECONDS = 120
@@ -4179,6 +4188,171 @@ class App:
             pts.append((cx + rr * math.cos(ang), sy + rr * math.sin(ang)))
         pygame.draw.polygon(self.surface, (int(255 * pulse), int(215 * pulse), 90), pts)
 
+    # -- pink theme: glitter, stars, hearts, bows and lipstick --------------
+    _PK_COLORS = ((255, 120, 190), (255, 175, 216), (255, 255, 255),
+                  (255, 214, 110), (204, 150, 255), (255, 92, 170))
+    _PK_COLORS_LIGHT = ((240, 60, 140), (255, 110, 175), (255, 255, 255),
+                        (240, 176, 40), (170, 110, 235), (214, 30, 120))
+    _pk_base = None          # background the shapes fade towards
+    # what floats by: mostly glitter, sometimes a heart or star, now and then
+    # a bow or a lipstick
+    _PK_KINDS = ("spark", "spark", "heart", "spark", "star", "spark", "heart",
+                 "spark", "bow", "spark", "star", "lipstick")
+
+    def _pk_mix(self, col, k):
+        """Colour `col` faded towards the background by k (0..1)."""
+        b = self._pk_base or BG
+        return tuple(int(b[i] + (col[i] - b[i]) * k) for i in range(3))
+
+    def _pk_spark(self, cx, cy, r, col):
+        """A glitter sparkle: a thin four-pointed star."""
+        r = max(2, r)
+        i = max(1, r // 4)
+        if sum(col) > 700 and sum(self._pk_base or BG) > 450:
+            h = r + 2                       # white glitter: pink edge on a light page
+            pygame.draw.polygon(self.surface, (240, 90, 160), [
+                (cx, cy - h), (cx + i + 1, cy - i - 1), (cx + h, cy),
+                (cx + i + 1, cy + i + 1), (cx, cy + h), (cx - i - 1, cy + i + 1),
+                (cx - h, cy), (cx - i - 1, cy - i - 1)])
+        pygame.draw.polygon(self.surface, col, [
+            (cx, cy - r), (cx + i, cy - i), (cx + r, cy), (cx + i, cy + i),
+            (cx, cy + r), (cx - i, cy + i), (cx - r, cy), (cx - i, cy - i)])
+
+    def _pk_star(self, cx, cy, r, col):
+        pts = []
+        for k in range(10):
+            ang = -math.pi / 2 + k * math.pi / 5
+            rr = r * (1.0 if k % 2 == 0 else 0.45)
+            pts.append((cx + rr * math.cos(ang), cy + rr * math.sin(ang)))
+        pygame.draw.polygon(self.surface, col, pts)
+
+    def _pk_heart(self, cx, cy, r, col):
+        rr = max(2, int(r * 0.56))
+        pygame.draw.circle(self.surface, col, (int(cx - r * 0.5), int(cy - r * 0.3)), rr)
+        pygame.draw.circle(self.surface, col, (int(cx + r * 0.5), int(cy - r * 0.3)), rr)
+        pygame.draw.polygon(self.surface, col, [
+            (cx - r * 1.04, cy - r * 0.1), (cx + r * 1.04, cy - r * 0.1),
+            (cx, cy + r * 1.1)])
+
+    def _pk_bow(self, cx, cy, r, col, dark=None, light=None):
+        """A ribbon bow: two loops, a knot and two tails."""
+        s = self.surface
+        dark = dark or self._pk_mix(col, 0.62)
+        light = light or tuple(min(255, c + 55) for c in col)
+        for sg in (-1, 1):
+            pygame.draw.polygon(s, dark, [        # tail
+                (cx + sg * r * 0.06, cy), (cx + sg * r * 0.64, cy + r * 1.05),
+                (cx + sg * r * 0.34, cy + r * 0.92),
+                (cx - sg * r * 0.10, cy + r * 0.14)])
+            pygame.draw.polygon(s, col, [         # loop
+                (cx, cy), (cx + sg * r, cy - r * 0.64),
+                (cx + sg * r * 1.14, cy - r * 0.08),
+                (cx + sg * r, cy + r * 0.64)])
+            pygame.draw.polygon(s, light, [       # shine in the loop
+                (cx + sg * r * 0.30, cy - r * 0.04),
+                (cx + sg * r * 0.86, cy - r * 0.40),
+                (cx + sg * r * 0.92, cy - r * 0.12)])
+            pygame.draw.polygon(s, dark, [        # fold line
+                (cx, cy), (cx + sg * r, cy - r * 0.64),
+                (cx + sg * r * 0.96, cy - r * 0.52), (cx + sg * r * 0.12, cy + r * 0.05)], 0)
+        pygame.draw.circle(s, col, (int(cx), int(cy)), max(3, int(r * 0.24)))
+        pygame.draw.circle(s, light, (int(cx - r * 0.06), int(cy - r * 0.07)),
+                           max(2, int(r * 0.10)))
+
+    def _pk_lipstick(self, cx, cy, h, col):
+        """An upright lipstick: gold case, silver collar and a bullet."""
+        w = max(6, int(h * 0.30))
+        top = cy - h // 2
+        s = self.surface
+        gold, gold2 = (232, 180, 80), (190, 135, 50)
+        pygame.draw.rect(s, gold2, (cx - w // 2, top + int(h * 0.58), w, int(h * 0.42)),
+                         border_radius=max(2, w // 8))
+        pygame.draw.rect(s, gold, (cx - w // 2 + w // 8, top + int(h * 0.58),
+                                   w // 4, int(h * 0.42)))
+        pygame.draw.rect(s, (225, 228, 235), (cx - int(w * 0.46), top + int(h * 0.46),
+                                              int(w * 0.92), int(h * 0.12)),
+                         border_radius=max(2, w // 8))
+        bw = int(w * 0.76)
+        bt = top + int(h * 0.04)
+        pygame.draw.polygon(s, col, [
+            (cx - bw // 2, top + int(h * 0.46)), (cx - bw // 2, bt + int(h * 0.20)),
+            (cx - bw // 2 + bw // 5, bt + int(h * 0.04)), (cx + bw // 2, bt),
+            (cx + bw // 2, top + int(h * 0.46))])
+        pygame.draw.polygon(s, tuple(min(255, c + 70) for c in col), [
+            (cx - bw // 2 + 3, top + int(h * 0.44)), (cx - bw // 2 + 3, bt + int(h * 0.22)),
+            (cx - bw // 2 + bw // 5, bt + int(h * 0.08)),
+            (cx - bw // 2 + bw // 5, top + int(h * 0.44))])
+
+    def _draw_pink_sky(self, t, n, bright, base=None):
+        """Floating glitter, hearts, stars, bows and lipsticks (deterministic
+        from the time, like the snow). `bright` is 0..1; `base` is the
+        background they fade towards (the theme background by default)."""
+        W, H = self.W, self.H
+        u = H / 1080.0
+        self._pk_base = base
+        pal = (self._PK_COLORS_LIGHT if sum(base or BG) > 450
+               else self._PK_COLORS)
+        for k in range(n):
+            kind = self._PK_KINDS[k % len(self._PK_KINDS)]
+            depth = 0.4 + 0.6 * ((k * 53) % 17) / 16.0
+            speed = 0.012 + 0.030 * depth
+            up = kind in ("heart", "bow")        # hearts and bows float up
+            ph = ((k * 7919) % 1013) / 1013.0
+            y = ((-t * speed if up else t * speed) + ph) % 1.0 * (H + 80) - 40
+            x = (((k * 104729) % 997) / 997.0 * W
+                 + math.sin(t * (0.3 + 0.3 * depth) + k) * W * 0.015)
+            col = pal[(k * 5 + 1) % len(pal)]
+            tw = 0.5 + 0.5 * math.sin(t * (1.5 + depth * 2.5) + k * 1.7)
+            c = self._pk_mix(col, bright * (0.55 + 0.45 * depth))
+            if kind == "spark":
+                self._pk_spark(int(x), int(y), int((4 + 9 * depth) * u * (0.35 + 0.65 * tw)),
+                               self._pk_mix(col, bright * (0.4 + 0.6 * tw)))
+            elif kind == "star":
+                self._pk_star(int(x), int(y), int((8 + 8 * depth) * u), c)
+            elif kind == "heart":
+                self._pk_heart(int(x), int(y), int((8 + 10 * depth) * u), c)
+            elif kind == "bow":
+                self._pk_bow(int(x), int(y), int((16 + 12 * depth) * u),
+                             self._pk_mix((236, 64, 150) if sum(base or BG) > 450
+                                          else (255, 105, 180), bright * 0.9))
+            else:
+                self._pk_lipstick(int(x), int(y), int((46 + 24 * depth) * u),
+                                  self._pk_mix((235, 40, 100), bright * 0.9))
+
+    def _draw_pink_saver(self, t):
+        """Screensaver: a big glittering bow with a heart and a lipstick."""
+        W, H = self.W, self.H
+        base = (46, 12, 38)
+        for yy in range(0, H, 6):                # soft rose gradient
+            f = yy / float(H)
+            pygame.draw.rect(self.surface,
+                             (int(40 + 40 * f), int(10 + 8 * f), int(34 + 22 * f)),
+                             (0, yy, W, 6))
+        self._draw_pink_sky(t, 70, 0.9, base)
+        self._pk_base = base
+        cx, cy = W // 2, int(H * 0.5)
+        r = int(H * 0.27)
+        glow = 0.85 + 0.15 * math.sin(t * 1.4)
+        self._pk_bow(cx, cy, r, self._pk_mix((255, 105, 180), glow))
+        self._pk_heart(int(W * 0.80), int(H * 0.58),
+                       int(H * 0.11 * (1 + 0.06 * math.sin(t * 2.2))),
+                       self._pk_mix((255, 92, 160), glow))
+        self._pk_lipstick(int(W * 0.20), int(H * 0.56), int(H * 0.46),
+                          self._pk_mix((235, 40, 100), glow))
+        self._pk_star(int(W * 0.30), int(H * 0.22), int(H * 0.05),
+                      self._pk_mix((255, 214, 110), 0.5 + 0.5 * abs(math.sin(t))))
+        self._pk_star(int(W * 0.72), int(H * 0.26), int(H * 0.04),
+                      self._pk_mix((255, 214, 110), 0.5 + 0.5 * abs(math.sin(t + 1.3))))
+        for j in range(26):                      # glitter on the bow
+            ang = j * 2.399 + 0.5
+            rad = r * (0.2 + 0.95 * (((j * 37) % 23) / 23.0))
+            sx = cx + int(math.cos(ang) * rad * 1.05)
+            sy = cy + int(math.sin(ang) * rad * 0.62)
+            tw = abs(math.sin(t * 2.0 + j * 1.3))
+            self._pk_spark(sx, sy, int((3 + 9 * tw) * H / 1080.0),
+                           (255, 255, 255) if j % 3 else (255, 230, 150))
+        self._pk_base = None
+
     def _draw_saver(self):
         t = time.time()
         W, H = self.W, self.H
@@ -4192,6 +4366,9 @@ class App:
             self._draw_tree(t)
             self._draw_snow(t, 110, 0.8)
             col = (120, 150, 130)
+        elif self.cfg.theme == "pink":
+            self._draw_pink_saver(t)
+            col = (255, 170, 214)
         elif self.cfg.theme == "fireplace":
             lw, lh = max(240, W // 4), max(135, H // 4)
             small = self._fire_layer(lw, lh, t)
@@ -4359,7 +4536,7 @@ class App:
         """Return a cached pygame surface with a QR code for the web app URL."""
         url = web_app_url()
         cache = getattr(self, "_qr_cache", None)
-        dark = (self.cfg.theme != "light")
+        dark = (self.cfg.theme not in ("light", "pink"))
         if (cache and cache[0] == url and abs(cache[1] - target_px) < 4
                 and cache[3] == dark):
             return cache[2]
@@ -4446,7 +4623,7 @@ class App:
         surf = self._qr_surface(qr_px)
         if surf is not None:
             qx = (mw - qr_px) // 2
-            pygame.draw.rect(self.surface, (MENU_BG if self.cfg.theme != "light" else (255, 255, 255)),
+            pygame.draw.rect(self.surface, (MENU_BG if self.cfg.theme not in ("light", "pink") else (255, 255, 255)),
                              (qx - 6, qy - 6, qr_px + 12, qr_px + 12),
                              border_radius=8)
             self.surface.blit(pygame.transform.scale(surf, (qr_px, qr_px)),

@@ -3952,9 +3952,7 @@ class App:
                                              else self.W * 0.06),
                               int(self.H * 0.05)))
 
-    # -- fireplace theme: menu glow and screensaver ------------------------
-    SAVER_FPS = 12
-
+    # -- fireplace theme: menu glow ------------------------
     @staticmethod
     def _flicker(t):
         """Slow, irregular 0..1 flicker like a fire (sum of a few sines)."""
@@ -3969,12 +3967,7 @@ class App:
             return 0
         t = time.time()
         if self._saver:
-            th = self.cfg.theme
-            if th == "pink":
-                return int(t * 6) + 1             # gentle glitter, 6 frames a second
-            if th in ("christmas", "fireplace"):
-                return int(t * self.SAVER_FPS) + 1
-            return int(t // 60) + 1               # static: only the moving clock
+            return int(t // 60) + 1               # only the clock moves, once a minute
         if self.cfg.theme == "fireplace":
             return int(self._flicker(t) * 14) + 1
         if self.cfg.theme == "christmas":
@@ -4077,61 +4070,6 @@ class App:
         g.set_alpha(int(255 * (0.35 + 0.65 * self._flicker(time.time()))))
         self.surface.blit(g, (0, self.H - h))
 
-    def _fire_layer(self, w, h, t):
-        """One frame of the fireplace at low resolution (w x h)."""
-        s = pygame.Surface((w, h))
-        s.fill((14, 7, 5))
-        cx = w // 2
-        base = int(h * 0.86)
-        # warm light on the "wall" behind the fire
-        glow = self._flicker(t)
-        if not hasattr(self, "_fire_halo") or self._fire_halo[0] != (w, h):
-            hl = pygame.Surface((w, h), pygame.SRCALPHA)
-            for r in range(int(h * 0.62), 0, -3):
-                a = int(46 * (1 - r / (h * 0.62)) ** 1.6)
-                pygame.draw.ellipse(hl, (255, 110, 30, a),
-                                    (cx - r * 1.5, base - r * 1.15, r * 3.0, r * 2.0))
-            self._fire_halo = ((w, h), hl)
-        halo = self._fire_halo[1]
-        halo.set_alpha(int(150 + 105 * glow))
-        s.blit(halo, (0, 0))
-        # logs
-        pygame.draw.rect(s, (46, 26, 15), (cx - int(w * 0.24), base - 3, int(w * 0.48), 11), border_radius=5)
-        pygame.draw.rect(s, (36, 20, 11), (cx - int(w * 0.18), base - 9, int(w * 0.36), 10), border_radius=5)
-        pygame.draw.rect(s, (60, 32, 16), (cx - int(w * 0.21), base + 4, int(w * 0.42), 9), border_radius=4)
-        # flames: four colour layers, big to small, so they glow in the middle
-        n = 11
-        layers = ((1.00, 1.00, (150, 32, 8)), (0.80, 0.76, (225, 92, 14)),
-                  (0.55, 0.52, (255, 170, 48)), (0.30, 0.30, (255, 226, 130)))
-        for sc_w, sc_h, col in layers:
-            for i in range(n):
-                f = i / float(n - 1)
-                mid = 1.0 - abs(f - 0.5) * 2.0           # tall in the middle
-                ph = i * 1.9
-                x = cx + (f - 0.5) * w * 0.34 + math.sin(t * (0.9 + 0.06 * i) + ph) * w * 0.010
-                hh = (h * (0.20 + 0.40 * mid) *
-                      (0.78 + 0.22 * math.sin(t * (1.6 + 0.1 * i) + ph * 1.3)
-                       + 0.07 * math.sin(t * 5.3 + i))) * sc_h
-                bw = w * 0.040 * sc_w * (0.75 + 0.5 * mid)
-                sway = math.sin(t * (1.2 + 0.05 * i) + ph) * w * 0.020
-                left, right = [], []
-                for k in range(9):                        # a curved tongue
-                    u = k / 8.0
-                    half = bw * (1.0 - u) ** 0.75 * (1.0 + 0.22 * math.sin(u * 7.0 + ph + t * 3.2))
-                    cxu = x + sway * u ** 1.6
-                    yy = base - hh * u
-                    left.append((cxu - half, yy))
-                    right.append((cxu + half, yy))
-                pygame.draw.polygon(s, col, left + right[::-1])
-        # a few sparks drifting up
-        for k in range(14):
-            life = (t * (0.10 + 0.018 * (k % 5)) + k * 0.137) % 1.0
-            sx = cx + math.sin(k * 2.3 + t * 0.7) * w * (0.04 + 0.12 * life)
-            sy = base - h * 0.15 - life * h * 0.6
-            c = int(255 * (1 - life))
-            s.set_at((int(sx), int(sy)), (c, int(c * 0.55), int(c * 0.15)))
-        return s
-
     def _draw_snow(self, t, n, bright):
         """Slowly falling snowflakes (deterministic from the time, so there is
         nothing to keep track of). `bright` is 0..1."""
@@ -4146,52 +4084,6 @@ class App:
             c = int(255 * bright * (0.45 + 0.55 * depth))
             pygame.draw.circle(self.surface, (c, c, min(255, c + 8)),
                                (int(x), int(y)), r)
-
-    def _draw_tree(self, t):
-        """A Christmas tree with twinkling lights, centred low on the screen."""
-        W, H = self.W, self.H
-        cx = W // 2
-        base = int(H * 0.86)
-        th = int(H * 0.58)                      # tree height
-        tw = int(th * 0.62)
-        pygame.draw.rect(self.surface, (70, 42, 22),
-                         (cx - int(tw * 0.05), base - int(th * 0.05),
-                          int(tw * 0.10), int(th * 0.07)))
-        tiers = 4
-        top = base - th
-        lights = []
-        for i in range(tiers):
-            y0 = top + int(th * (0.08 + i * 0.215))
-            y1 = top + int(th * (0.33 + i * 0.215))
-            half = int(tw * (0.20 + i * 0.27) / 2) + 6
-            green = (18 + i * 5, 74 + i * 7, 40 + i * 3)
-            pygame.draw.polygon(self.surface, green,
-                                [(cx, y0), (cx - half, y1), (cx + half, y1)])
-            for j in range(5 + i * 2):          # lights along the tier edge
-                f = (j + 0.5) / (5 + i * 2)
-                lx = cx - half + 2 * half * f
-                ly = y1 - int((y1 - y0) * 0.12) - int(
-                    (1 - abs(2 * f - 1)) * (y1 - y0) * 0.30)
-                lights.append((int(lx), int(ly), i * 7 + j))
-        palette = ((235, 60, 60), (250, 205, 80), (90, 170, 255), (255, 255, 255))
-        for lx, ly, idx in lights:
-            on = 0.5 + 0.5 * math.sin(t * (1.3 + 0.17 * (idx % 5)) + idx * 1.9)
-            c = palette[idx % 4]
-            col = tuple(int(30 + (v - 30) * (0.25 + 0.75 * on)) for v in c)
-            pygame.draw.circle(self.surface, col, (lx, ly), max(3, H // 150))
-            if on > 0.7:                        # a soft halo when lit
-                halo = tuple(v // 4 for v in c)
-                pygame.draw.circle(self.surface, halo, (lx, ly), max(6, H // 75), 2)
-        # the star
-        sy = top + int(th * 0.01)
-        sr = max(10, H // 45)
-        pulse = 0.8 + 0.2 * math.sin(t * 2.0)
-        pts = []
-        for k in range(10):
-            ang = -math.pi / 2 + k * math.pi / 5
-            rr = sr * (1.0 if k % 2 == 0 else 0.45)
-            pts.append((cx + rr * math.cos(ang), sy + rr * math.sin(ang)))
-        pygame.draw.polygon(self.surface, (int(255 * pulse), int(215 * pulse), 90), pts)
 
     # -- pink theme: glitter, stars, hearts, bows and lipstick --------------
     _PK_COLORS = ((255, 120, 190), (255, 175, 216), (255, 255, 255),
@@ -4324,78 +4216,16 @@ class App:
                 self._pk_lipstick(int(x), int(y), int((46 + 24 * depth) * u),
                                   self._pk_mix((235, 40, 100), bright * 0.9))
 
-    def _draw_pink_saver(self, t):
-        """Screensaver: a big glittering bow with a heart and a lipstick."""
-        W, H = self.W, self.H
-        base = (46, 12, 38)
-        bg = getattr(self, "_pk_bg", None)
-        if bg is None or bg.get_size() != (W, H):       # soft rose gradient, made once
-            bg = pygame.Surface((W, H))
-            for yy in range(0, H, 6):
-                f = yy / float(H)
-                pygame.draw.rect(bg, (int(40 + 40 * f), int(10 + 8 * f),
-                                      int(34 + 22 * f)), (0, yy, W, 6))
-            self._pk_bg = bg
-        self.surface.blit(bg, (0, 0))
-        self._draw_pink_sky(t, 48, 0.9, base)
-        self._pk_base = base
-        cx, cy = W // 2, int(H * 0.5)
-        r = int(H * 0.27)
-        glow = 0.85 + 0.15 * math.sin(t * 1.4)
-        self._pk_bow(cx, cy, r, self._pk_mix((255, 105, 180), glow))
-        self._pk_heart(int(W * 0.80), int(H * 0.58),
-                       int(H * 0.11 * (1 + 0.06 * math.sin(t * 2.2))),
-                       self._pk_mix((255, 92, 160), glow))
-        self._pk_lipstick(int(W * 0.20), int(H * 0.56), int(H * 0.46),
-                          self._pk_mix((235, 40, 100), glow))
-        self._pk_star(int(W * 0.30), int(H * 0.22), int(H * 0.05),
-                      self._pk_mix((255, 214, 110), 0.5 + 0.5 * abs(math.sin(t))))
-        self._pk_star(int(W * 0.72), int(H * 0.26), int(H * 0.04),
-                      self._pk_mix((255, 214, 110), 0.5 + 0.5 * abs(math.sin(t + 1.3))))
-        for j in range(20):                      # glitter on the bow
-            ang = j * 2.399 + 0.5
-            rad = r * (0.2 + 0.95 * (((j * 37) % 23) / 23.0))
-            sx = cx + int(math.cos(ang) * rad * 1.05)
-            sy = cy + int(math.sin(ang) * rad * 0.62)
-            tw = abs(math.sin(t * 2.0 + j * 1.3))
-            self._pk_spark(sx, sy, int((3 + 9 * tw) * H / 1080.0),
-                           (255, 255, 255) if j % 3 else (255, 230, 150))
-        self._pk_base = None
-
     def _draw_saver(self):
+        """Screensaver: a plain black screen with a small clock that moves a
+        little every minute (no burn-in, and almost no work for the box)."""
         t = time.time()
         W, H = self.W, self.H
-        if self.cfg.theme == "christmas":
-            self.surface.fill((8, 16, 22))
-            # snow on the ground
-            pygame.draw.rect(self.surface, (200, 210, 222),
-                             (0, int(H * 0.92), W, H - int(H * 0.92)))
-            pygame.draw.ellipse(self.surface, (214, 223, 234),
-                                (-W // 8, int(H * 0.90), W + W // 4, int(H * 0.10)))
-            self._draw_tree(t)
-            self._draw_snow(t, 110, 0.8)
-            col = (120, 150, 130)
-        elif self.cfg.theme == "pink":
-            self._draw_pink_saver(t)
-            col = (255, 170, 214)
-        elif self.cfg.theme == "fireplace":
-            lw, lh = max(240, W // 4), max(135, H // 4)
-            small = self._fire_layer(lw, lh, t)
-            # shrink then enlarge: softens the edges into a glowing flame
-            soft = pygame.transform.smoothscale(small, (lw // 2, lh // 2))
-            pygame.transform.smoothscale(soft, (W, H), self.surface)
-            col = (150, 104, 66)
-        else:
-            self.surface.fill((0, 0, 0))
-            col = (70, 72, 82)
-        # the clock moves a little every minute (no burn-in)
+        self.surface.fill((0, 0, 0))
         m = int(t // 60)
-        txt = self.f_title.render(time.strftime("%H:%M"), True, col)
+        txt = self.f_title.render(time.strftime("%H:%M"), True, (70, 72, 82))
         fr = ((m * 37) % 100) / 100.0
-        if self.cfg.theme == "christmas":       # keep clear of the tree
-            x = int(W * ((0.05 + 0.14 * fr) if m % 2 == 0 else (0.72 + 0.14 * fr)))
-        else:
-            x = int(W * (0.06 + 0.70 * fr))
+        x = int(W * (0.06 + 0.70 * fr))
         y = int(H * (0.06 + 0.36 * ((m * 61) % 100) / 100.0))
         x = min(x, W - txt.get_width() - int(W * 0.03))
         self.surface.blit(txt, (x, y))

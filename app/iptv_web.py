@@ -1927,8 +1927,7 @@ PAGE = r"""<!DOCTYPE html>
         <option value="30">After 30 minutes</option>
         <option value="60">After 60 minutes</option>
       </select>
-      <div class="pnote" style="margin-top:.3rem">The screensaver follows the theme: a calm fireplace for Fireplace, a glittering bow with hearts, stars and lipstick for Pink, a dark
-        screen with a moving clock for Dark and Light. It never starts while something is playing. Any button ends it.</div>
+      <div class="pnote" style="margin-top:.3rem">The screensaver is a plain black screen with a small clock that moves a little every minute. It never starts while something is playing. Any button ends it.</div>
       <label>Text size on the TV</label>
       <select id="textSize">
         <option value="small">Small</option>

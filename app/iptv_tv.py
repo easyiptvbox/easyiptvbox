@@ -3969,7 +3969,12 @@ class App:
             return 0
         t = time.time()
         if self._saver:
-            return int(t * self.SAVER_FPS) + 1
+            th = self.cfg.theme
+            if th == "pink":
+                return int(t * 6) + 1             # gentle glitter, 6 frames a second
+            if th in ("christmas", "fireplace"):
+                return int(t * self.SAVER_FPS) + 1
+            return int(t // 60) + 1               # static: only the moving clock
         if self.cfg.theme == "fireplace":
             return int(self._flicker(t) * 14) + 1
         if self.cfg.theme == "christmas":
@@ -4323,12 +4328,16 @@ class App:
         """Screensaver: a big glittering bow with a heart and a lipstick."""
         W, H = self.W, self.H
         base = (46, 12, 38)
-        for yy in range(0, H, 6):                # soft rose gradient
-            f = yy / float(H)
-            pygame.draw.rect(self.surface,
-                             (int(40 + 40 * f), int(10 + 8 * f), int(34 + 22 * f)),
-                             (0, yy, W, 6))
-        self._draw_pink_sky(t, 70, 0.9, base)
+        bg = getattr(self, "_pk_bg", None)
+        if bg is None or bg.get_size() != (W, H):       # soft rose gradient, made once
+            bg = pygame.Surface((W, H))
+            for yy in range(0, H, 6):
+                f = yy / float(H)
+                pygame.draw.rect(bg, (int(40 + 40 * f), int(10 + 8 * f),
+                                      int(34 + 22 * f)), (0, yy, W, 6))
+            self._pk_bg = bg
+        self.surface.blit(bg, (0, 0))
+        self._draw_pink_sky(t, 48, 0.9, base)
         self._pk_base = base
         cx, cy = W // 2, int(H * 0.5)
         r = int(H * 0.27)
@@ -4343,7 +4352,7 @@ class App:
                       self._pk_mix((255, 214, 110), 0.5 + 0.5 * abs(math.sin(t))))
         self._pk_star(int(W * 0.72), int(H * 0.26), int(H * 0.04),
                       self._pk_mix((255, 214, 110), 0.5 + 0.5 * abs(math.sin(t + 1.3))))
-        for j in range(26):                      # glitter on the bow
+        for j in range(20):                      # glitter on the bow
             ang = j * 2.399 + 0.5
             rad = r * (0.2 + 0.95 * (((j * 37) % 23) / 23.0))
             sx = cx + int(math.cos(ang) * rad * 1.05)

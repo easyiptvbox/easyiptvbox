@@ -7,6 +7,9 @@ Changes and fixes per week, latest on top (last 10 weeks).
 **New**
 - **Pink theme**: Settings > Appearance > Theme now has **Pink**: light pink colours with dark text, so it is easy to read. Glitter, stars, hearts, ribbon bows and lipsticks float slowly by behind the TV menus (and a bit of glitter over the web app). The screensaver (Settings > Appearance) shows a big glittering bow, a heart, a lipstick and floating stars on a dark rose background. The setting is per profile, like the other themes.
 
+**Fixed**
+- **Cooler screensaver**: the screensaver redrew the whole 4K picture 12 times a second, which kept the box busy and warm. The Pink screensaver now draws 6 frames a second with a ready-made background, and a still screensaver (Dark and Light) only redraws when the clock moves, once a minute. The box now uses roughly half the processor power while the screensaver runs.
+
 ## Week of 7 December 2026
 
 **New**

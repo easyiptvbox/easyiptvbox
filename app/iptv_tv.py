@@ -731,6 +731,18 @@ class App:
                 self._save_movie_position()
             self.go_home(); return
 
+        prev = self.screen_state
+        self._dispatch_screen(a)
+        if getattr(self, "_from_search", False):
+            now = self.screen_state
+            if prev in (SCREEN_CHANNELS, SCREEN_SERIES):
+                self._from_search = False        # the user moved on in the list
+            elif now in (SCREEN_CHANNELS, SCREEN_SERIES) and self._sr is not None:
+                self._from_search = False        # Back: to the search results
+                self.screen_state = SCREEN_SEARCH
+                self._last_sig = None
+
+    def _dispatch_screen(self, a):
         if self.screen_state == SCREEN_PLAYLISTS:
             self._act_playlists(a)
         elif self.screen_state == SCREEN_CHANNELS:
@@ -2496,6 +2508,7 @@ class App:
         self.menu_prof = None
         self._flt_focus = False
         self._kb_reset("lower")
+        self._from_search = False
         self._sr = {"text": "", "zone": "kb", "res": [], "sel": 0,
                     "index": self._search_index()}
         self.screen_state = SCREEN_SEARCH
@@ -2645,6 +2658,7 @@ class App:
         self._folder_loading = None
         self.menu_focus = False
         self._flt_focus = False
+        self._from_search = True
         if r["kind"] in ("live", "epg"):
             self.section = "live"
             self.current_playlist = pl

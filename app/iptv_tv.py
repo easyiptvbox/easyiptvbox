@@ -170,6 +170,7 @@ class App:
         self.web = ControlServer(self.remote.q, port=WEB_PORT)
 
         self.screen_state = SCREEN_PLAYLISTS
+        self.power_index = 0       # selected row of the power menu
         self.pl_index = 0          # selected playlist
         self._ox = 0               # left offset of the content (menu width)
         self.menu_focus = False    # keyboard focus is in the left menu

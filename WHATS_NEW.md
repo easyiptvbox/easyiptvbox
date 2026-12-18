@@ -9,6 +9,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 
 **Fixed**
 - **Series in the web app** (issue #33): tapping a series now opens its own page with the picture, description and the episode list, and a small back arrow to return to all series. Before, the episode list appeared far down the page and was easy to miss.
+- **TV crash**: fixed a rare crash of the TV program (it restarted by itself) when the power menu was shown after the Remote or Help page.
 - **Plain screensaver**: the animated screensavers (fireplace, Christmas tree, Pink bow) are gone. The screensaver is now a plain black screen with a small clock that moves a little every minute, for every theme. It uses almost no power, so the box stays cooler. The themes keep their own look on the TV menus.
 
 ## Week of 7 December 2026

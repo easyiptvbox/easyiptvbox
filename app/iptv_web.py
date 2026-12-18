@@ -3272,21 +3272,38 @@ async function loadPlay(){
   };
   if((d.movies||[]).length||(d.folders||[]).length) showMovies();
   else mv.textContent='No movies added under Settings.';
-  const se=$('pseries'); se.innerHTML=''; $('peps').innerHTML='';
+  const se=$('pseries'); se.innerHTML=''; se.style.display=''; $('peps').innerHTML='';
   if((d.series||[]).length){
     se.appendChild(posterGrid(d.series.map(s=>({key:s.sid,name:s.name,src:s.poster?pq('/api/poster/'+s.poster+'.jpg'):'',s:s})),
-      it=>{ CURSID=it.s.sid; loadEpisodes(it.s.sid); }));
+      it=>{ CURSID=it.s.sid; loadEpisodes(it.s); }));
   } else se.textContent='No series added under Settings.';
 }
-async function loadEpisodes(sid){
+function closeSeries(){
+  $('peps').innerHTML=''; $('pseries').style.display='';
+  $('pSeriesCard').scrollIntoView({behavior:'smooth'});
+}
+async function loadEpisodes(se){
+  const sid=se.sid;
   const box=$('peps'); box.textContent='Loading episodes\u2026';
+  $('pseries').style.display='none';
+  $('pSeriesCard').scrollIntoView({behavior:'smooth'});
   PSELS=PSELS.filter(s=>document.body.contains(s) && !box.contains(s));
   try{
     const r=await fetch('/api/play/series?sid='+encodeURIComponent(sid)); const d=await r.json();
-    if(!r.ok){ box.textContent=d.error||'Could not load episodes.'; return; }
     box.innerHTML='';
-    const sheet=document.createElement('div'); sheet.style.cssText='margin:.4rem 0 .8rem;white-space:pre-line';
-    sheet.textContent='Loading details\u2026'; box.appendChild(sheet);
+    const back=document.createElement('button'); back.type='button'; back.className='ghost'; back.textContent='\u2190';
+    back.title='Back to all series'; back.setAttribute('aria-label','Back to all series');
+    back.style.cssText='flex:0 0 auto;width:auto;padding:.2rem .7rem;font-size:1.2rem;line-height:1.2';
+    back.onclick=closeSeries;
+    const head=document.createElement('div'); head.style.cssText='display:flex;align-items:center;gap:.7rem;margin:.4rem 0';
+    const ttl=document.createElement('b'); ttl.textContent=se.name; head.appendChild(back); head.appendChild(ttl);
+    box.appendChild(head);
+    if(!r.ok){ const m=document.createElement('div'); m.textContent=d.error||'Could not load episodes.'; box.appendChild(m); return; }
+    const top=document.createElement('div'); top.style.cssText='display:flex;gap:.8rem;align-items:flex-start;margin:.4rem 0 .8rem';
+    if(se.poster){ const im=document.createElement('img'); im.alt=''; im.src=pq('/api/poster/'+se.poster+'.jpg');
+      im.style.cssText='width:110px;flex:0 0 auto;border-radius:8px;object-fit:cover'; im.onerror=()=>im.remove(); top.appendChild(im); }
+    const sheet=document.createElement('div'); sheet.style.cssText='flex:1;min-width:0;white-space:pre-line';
+    sheet.textContent='Loading details\u2026'; top.appendChild(sheet); box.appendChild(top);
     fetch('/api/play/info?sid='+encodeURIComponent(sid)).then(r=>r.json().then(x=>({ok:r.ok,x}))).then(({ok,x})=>{
       if(!ok) throw new Error(x.error||'failed');
       const meta=[x.year, x.runtime?x.runtime+' min per episode':'', x.genre].filter(Boolean).join('  \u00B7  ');
@@ -3303,7 +3320,7 @@ async function loadEpisodes(sid){
       const mark=e.watched?'\u2713 ':(pc>0?'\u25B6 '+pc+'%  ':'');
       return {value:e.id,text:mark+e.title,color:(e.watched||pc>0)?'#3fae5a':''};})}));
     box.appendChild(pSelect('Episode',groups,id=>playItem('episode',id,all[id].title,all[id].ext)));
-  }catch(e){ box.textContent='Could not load episodes.'; }
+  }catch(e){ box.textContent='Could not load episodes.'; $('pseries').style.display=''; }
 }
 let PCUR=null;
 async function playItem(kind,id,name,ext,startAt){

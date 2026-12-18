@@ -8,6 +8,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 - **Pink theme**: Settings > Appearance > Theme now has **Pink**: light pink colours with dark text, so it is easy to read. Glitter, stars, hearts, ribbon bows and lipsticks float slowly by behind the TV menus (and a bit of glitter over the web app). The setting is per profile, like the other themes.
 
 **Fixed**
+- **Series in the web app** (issue #33): tapping a series now opens its own page with the picture, description and the episode list, and a small back arrow to return to all series. Before, the episode list appeared far down the page and was easy to miss.
 - **Plain screensaver**: the animated screensavers (fireplace, Christmas tree, Pink bow) are gone. The screensaver is now a plain black screen with a small clock that moves a little every minute, for every theme. It uses almost no power, so the box stays cooler. The themes keep their own look on the TV menus.
 
 ## Week of 7 December 2026

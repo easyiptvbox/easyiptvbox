@@ -747,26 +747,82 @@ def fetch_series_episodes(prov, series_id, force=False, max_age_hours=24):
 # --------------------------------------------------------------------------
 #  EPG (XMLTV) support
 # --------------------------------------------------------------------------
-def fetch_provider_limits(prov, force=False, max_age_hours=96):
-    """How many simultaneous connections the provider allows (account info
-    `max_connections`). Cached; refreshed with the other provider data."""
-    cache = _cache_path("provider_limits.json")
-    if (not force and os.path.exists(cache) and
-            (time.time() - os.path.getmtime(cache)) < max_age_hours * 3600):
-        return provider_max_connections()
+def _limits_read():
+    try:
+        with open(os.path.join(CACHE_DIR, "provider_limits.json"), "r",
+                  encoding="utf-8") as f:
+            d = json.load(f)
+        return d if isinstance(d, dict) else {}
+    except Exception:
+        return {}
+
+
+def _limits_write(d):
+    with open(_cache_path("provider_limits.json"), "w", encoding="utf-8") as f:
+        json.dump(d, f)
+
+
+def check_provider_account(prov):
+    """Ask the provider about the account (connection limit, status, expiry)
+    and save the answer. On failure the error is saved too and raised."""
     base, username, password = _parse_provider(prov)
     if not base or not username or not password:
         raise ValueError("provider needs a URL + username + password")
     api = "%s/player_api.php?username=%s&password=%s" % (
         base, urllib.parse.quote(username), urllib.parse.quote(password))
-    info = (_http_json(api, timeout=30) or {}).get("user_info") or {}
+    try:
+        info = (_http_json(api, timeout=30) or {}).get("user_info") or {}
+        if not info:
+            raise ValueError("the provider gave no account information")
+    except Exception as e:
+        d = _limits_read()
+        d["error"] = str(e)[:200]
+        d["error_time"] = time.time()
+        _limits_write(d)
+        raise
     try:
         n = max(1, int(str(info.get("max_connections", "1")).strip() or 1))
     except ValueError:
         n = 1
-    with open(cache, "w", encoding="utf-8") as f:
-        json.dump({"max_connections": n, "time": time.time()}, f)
+    try:
+        exp = int(str(info.get("exp_date") or "").strip() or 0) or None
+    except ValueError:
+        exp = None
+    _limits_write({"max_connections": n, "time": time.time(),
+                   "status": str(info.get("status") or ""),
+                   "exp_date": exp,
+                   "is_trial": str(info.get("is_trial") or "0") == "1"})
     return n
+
+
+def fetch_provider_limits(prov, force=False, max_age_hours=96):
+    """How many simultaneous connections the provider allows (account info
+    `max_connections`); also saves the account status and expiry date.
+    Cached; refreshed with the other provider data."""
+    cache = _cache_path("provider_limits.json")
+    if (not force and os.path.exists(cache) and "status" in _limits_read() and
+            (time.time() - os.path.getmtime(cache)) < max_age_hours * 3600):
+        return provider_max_connections()
+    return check_provider_account(prov)
+
+
+def provider_account_status():
+    """What the box last learned about the provider account and its lists."""
+    d = _limits_read()
+    ages = []
+    for name in ("provider_channels.json", "provider_movies.json",
+                 "provider_series.json"):
+        try:
+            ages.append(os.path.getmtime(os.path.join(CACHE_DIR, name)))
+        except OSError:
+            pass
+    exp = d.get("exp_date")
+    return {"status": d.get("status", ""), "expires": exp,
+            "days_left": (int((exp - time.time()) // 86400) if exp else None),
+            "trial": bool(d.get("is_trial")),
+            "checked": d.get("time"),
+            "error": d.get("error") if d.get("error_time", 0) > d.get("time", 0) else "",
+            "lists_updated": min(ages) if ages else None}
 
 
 def provider_max_connections(default=1):

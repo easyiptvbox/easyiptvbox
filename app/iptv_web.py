@@ -826,6 +826,11 @@ class ControlServer:
                                                  "box to load the provider lists."})
                         return
                     self._send(200, {"count": len(cats), "categories": cats})
+                elif path == "/api/provider/status":
+                    from iptv_config import provider_account_status
+                    d = provider_account_status()
+                    d["enabled"] = bool(self._read_provider().get("enabled"))
+                    self._send(200, d)
                 elif path == "/api/provider/movies":
                     self._handle_provider_movies()
                 elif path == "/api/provider/series":
@@ -854,6 +859,24 @@ class ControlServer:
                 raw = self.rfile.read(length) if length else b""
                 if path == "/api/simple/set":
                     self._handle_simple_set(raw)
+                    return
+                if path == "/api/provider/check":
+                    from iptv_config import (check_provider_account,
+                                             provider_account_status)
+                    prov = self._read_provider()
+                    try:
+                        if not prov.get("enabled"):
+                            raise ValueError("the provider is not set up")
+                        check_provider_account(prov)
+                    except Exception as e:
+                        d = provider_account_status()
+                        d["error"] = str(e)[:200]
+                        d["enabled"] = bool(prov.get("enabled"))
+                        self._send(200, d)
+                        return
+                    d = provider_account_status()
+                    d["enabled"] = True
+                    self._send(200, d)
                     return
                 if path.startswith("/api/profiles/"):
                     self._handle_profiles_post(path, raw)
@@ -2113,6 +2136,14 @@ PAGE = r"""<!DOCTYPE html>
     <div class="card">
       <h2><span class="ht">IPTV provider</span><a class="hl" href="/help#provider" target="_blank" rel="noopener" title="Help"><span class="hi">?</span></a></h2>
       <input type="hidden" id="provEnabled">
+      <div id="provStatus" style="display:flex;align-items:center;gap:.6rem;margin:.2rem 0 .6rem">
+        <span id="provDot" style="font-size:1.4rem;line-height:1;color:var(--dim)">&#9679;</span>
+        <div style="flex:1;min-width:0;font-size:.88rem">
+          <div id="provLine1">Checking&hellip;</div>
+          <div id="provLine2" style="color:var(--dim);font-size:.8rem"></div>
+        </div>
+        <button class="ghost" id="provCheck" type="button" style="flex:0 0 auto;width:auto;padding:.3rem .8rem">Check now</button>
+      </div>
       <div id="provFields">
         <label>Provider address or full URL</label>
         <input type="text" id="provUrl"
@@ -2334,6 +2365,43 @@ function refreshSearchButtons(){
   });
 }
 
+function ago(t){
+  const m=Math.max(0,Math.round((Date.now()/1000-t)/60));
+  if(m<2) return 'just now'; if(m<120) return m+' minutes ago';
+  const h=Math.round(m/60); if(h<48) return h+' hours ago';
+  return Math.round(h/24)+' days ago';
+}
+function showProvStatus(d){
+  const dot=$('provDot'), l1=$('provLine1'), l2=$('provLine2');
+  if(!d.enabled){ dot.style.color='var(--dim)'; l1.textContent='Provider not set up'; l2.textContent=''; return; }
+  const rh=Math.max(8,parseFloat($('provRefresh').value)||96);
+  const listsOld=d.lists_updated&&(Date.now()/1000-d.lists_updated)>rh*2*3600;
+  let c='#3fae5a', t;
+  const active=(d.status||'').toLowerCase()==='active';
+  if(d.error){ c='#d9534f'; t='Could not reach the provider'; }
+  else if(!d.status){ c='var(--dim)'; t='Not checked yet'; }
+  else if(!active || (d.days_left!==null&&d.expires*1000<Date.now())){ c='#d9534f'; t=active?'Subscription expired':'Account '+d.status.toLowerCase(); }
+  else { t='Working'; if((d.days_left!==null&&d.days_left<=14)||listsOld) c='#e0a030'; }
+  if(d.expires){
+    const dt=new Date(d.expires*1000).toLocaleDateString(undefined,{day:'numeric',month:'long',year:'numeric'});
+    t+=' \u00B7 '+(d.expires*1000<Date.now()?'expired ':'expires ')+dt+(d.days_left>=0?' ('+d.days_left+' days left)':'');
+  }
+  if(d.trial) t+=' \u00B7 trial';
+  dot.style.color=c; l1.textContent=t;
+  let u=d.lists_updated?'Lists updated '+ago(d.lists_updated):'Lists not downloaded yet';
+  if(d.checked) u+=' \u00B7 checked '+ago(d.checked);
+  if(d.error) u=d.error+' \u00B7 '+u;
+  l2.textContent=u;
+}
+async function loadProvStatus(check){
+  try{
+    $('provCheck').disabled=true;
+    const r=await fetch('/api/provider/'+(check?'check':'status'),check?{method:'POST'}:{});
+    if(r.ok) showProvStatus(await r.json());
+  }catch(e){ $('provLine1').textContent='Could not read the status'; }
+  $('provCheck').disabled=false;
+}
+$('provCheck').onclick=()=>loadProvStatus(true);
 async function loadForm(){
   $('msg').className='msg';
   FORM_LOADED=false;
@@ -2344,6 +2412,7 @@ async function loadForm(){
   $('provPass').value=prov.password||'';
   $('epgSources').value=(epg.sources||[]).join('\n');
   $('provRefresh').value=Math.max(8,prov.refresh_hours||epg.refresh_hours||96);
+  loadProvStatus(false);
   $('textSize').value=st.text_size||'large';
   { const xo=$('themeXmas'); const av=!!d.christmas_available;
     xo.style.display=av?'':'none'; xo.disabled=!av; xo.hidden=!av;

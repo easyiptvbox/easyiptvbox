@@ -16,6 +16,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 - **Open/close arrow on the left**: the small arrow on the Settings and Play cards is now on the left of the title, so it is no longer easy to hit the ? help icon by mistake when you open or close a card.
 - **Time line in the movie menu**: the green bar, the marker and the play symbol were drawn too far to the right. They now sit where they should: the play symbol on the left, and the green bar and marker at the current position.
 - **Finding provider categories**: searching for a live category in Settings now matches every word separately and ignores the provider's decorations, so "uk sport" finds "|UK| ✪ SPORTS" (before, the words had to follow each other exactly).
+- **Jumping to a time in a movie**: a jump on the time line sometimes froze the picture for half a minute or more, because the provider answered slowly, and it looked as if OK did nothing. The TV now shows "Jumping to 1:23:45 … please wait" until the jump is done, and movies give up on a silent connection after 10 seconds (before 30) and ask again, so a stuck jump recovers much faster.
 - **TV crash**: fixed a rare crash of the TV program (it restarted by itself) when the power menu was shown after the Remote or Help page.
 - **Plain screensaver**: the animated screensavers (fireplace, Christmas tree, Pink bow) are gone. The screensaver is now a plain black screen with a small clock that moves a little every minute, for every theme. It uses almost no power, so the box stays cooler. The themes keep their own look on the TV menus.
 

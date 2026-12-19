@@ -154,7 +154,10 @@ class Player:
             # gpu VO instead. We do NOT enable gpu-dumb-mode here so the OSD
             # menus still render. video-sync=display-resample keeps playback
             # smooth and judder-free.
-            cmd += ["--vo=gpu", "--video-sync=display-resample"]
+            cmd += ["--vo=gpu", "--video-sync=display-resample",
+                    # a jump in a movie sometimes hangs on the provider's side;
+                    # give up on a silent connection sooner and ask again
+                    "--network-timeout=10"]
         # Preferred languages: mpv picks the best matching track automatically.
         if alang:
             cmd.append("--alang=" + alang)

@@ -1729,7 +1729,11 @@ class App:
             self._close_movie_menu(resume=True)
         elif a == ir.OK and self._on_timeline():
             self.player.seek_to(self.seek_target)
+            self._jump_label = _fmt_time(self.seek_target)
+            self._jump_until = time.time() + 180
+            self._jump_next = 0.0
             self._close_movie_menu(resume=True)
+            self._jump_tick()
         elif a == ir.OK:
             item = self.MOVIE_MAIN[self.mm_index]
             if item == "Resume":
@@ -1742,6 +1746,31 @@ class App:
                 self._draw_tracklist("subs")
             elif item == "Stop":
                 self._exit_movie(to_channels=True)
+
+    def _jump_tick(self):
+        """After a jump on the time line: the provider can be slow to answer,
+        and the picture then stays frozen. Say so until the jump is done."""
+        until = getattr(self, "_jump_until", 0)
+        if not until:
+            return
+        now = time.time()
+        if now > until or self.screen_state != SCREEN_PLAYING \
+                or self.movie_menu is not None:
+            self._jump_until = 0
+            return
+        if now < getattr(self, "_jump_next", 0):
+            return
+        self._jump_next = now + 1.0
+        try:
+            busy = bool(self.player.get_property("seeking", False))
+        except Exception:
+            busy = False
+        if busy or now - (until - 180) < 1.5:
+            self.player.osd_message(
+                "Jumping to %s \u2026 please wait" % self._jump_label, 1.5)
+        else:
+            self._jump_until = 0
+            self.player.osd_message("%s" % self._jump_label, 1.0)
 
     def _audio_options(self):
         return self.player.audio_tracks()
@@ -5120,6 +5149,7 @@ class App:
                 self._last_saved_pos = time.time()
 
             self.player.osd_tick()            # keep menus / banners drawn
+            self._jump_tick()
             self._saver_tick()
             self._live_idle_tick()
             self._season_tick()

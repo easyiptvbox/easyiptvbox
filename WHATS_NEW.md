@@ -12,6 +12,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 - **Series in the web app** (issue #33): tapping a series now opens its own page with the picture, description and the episode list, and a small back arrow to return to all series. Before, the episode list appeared far down the page and was easy to miss.
 - **Back to the search results** (issue #32): after opening a channel, programme, movie or series from the search on the TV, Back now returns to the search results (with your text and the selected row) instead of the list.
 - **Provider lists refresh on time**: the lists were refreshed a full interval after the program last started, so every restart or update pushed the refresh back (the lists could be older than the setting says). They are now refreshed when they are older than the setting, also right after a restart.
+- **Help icons**: the Settings cards Profile, Movie folders, Live thumbnails, Manage profiles and Software updates now have a ? icon too, and there is a new help section about software updates. The help for the IPTV provider explains the status dot.
 - **TV crash**: fixed a rare crash of the TV program (it restarted by itself) when the power menu was shown after the Remote or Help page.
 - **Plain screensaver**: the animated screensavers (fireplace, Christmas tree, Pink bow) are gone. The screensaver is now a plain black screen with a small clock that moves a little every minute, for every theme. It uses almost no power, so the box stays cooler. The themes keep their own look on the TV menus.
 

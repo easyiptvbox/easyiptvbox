@@ -1803,7 +1803,7 @@ PAGE = r"""<!DOCTYPE html>
     <div class="msg" id="msg"></div>
 
     <div class="card" id="profCard">
-      <h2>Profile</h2>
+      <h2><span class="ht">Profile</span><a class="hl" href="/help#profiles" target="_blank" rel="noopener" title="Help"><span class="hi">?</span></a></h2>
       <label>Profile used in this browser</label>
       <select id="profSel"></select>
       <div id="profPinRow" style="display:none;margin-top:.5rem" class="minirow">
@@ -1840,7 +1840,7 @@ PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div class="card" id="mfCard">
-      <h2>Movie folders</h2>
+      <h2><span class="ht">Movie folders</span><a class="hl" href="/help#movies" target="_blank" rel="noopener" title="Help"><span class="hi">?</span></a></h2>
       <div class="pnote" style="margin-top:0">Add a whole movie category from your provider as a folder in
         <b>Movies</b> on the TV. Opening the folder there shows all the movies in that category. New movies the provider adds
         to the category show up by themselves.</div>
@@ -1899,7 +1899,7 @@ PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div class="card" id="lpCard">
-      <h2>Live thumbnails</h2>
+      <h2><span class="ht">Live thumbnails</span><a class="hl" href="/help#live" target="_blank" rel="noopener" title="Help"><span class="hi">?</span></a></h2>
       <div class="pnote">Choose a live category and upload a picture for its tile on the TV.
         Channel pictures are made automatically by the picture scan. Without a picture a colored square is shown.</div>
       <label>Category</label>
@@ -2016,7 +2016,7 @@ PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div class="card" id="profMgr">
-      <h2>Manage profiles</h2>
+      <h2><span class="ht">Manage profiles</span><a class="hl" href="/help#profiles" target="_blank" rel="noopener" title="Help"><span class="hi">?</span></a></h2>
       <div class="pnote">Each profile has its own Movies, Live and Series categories, theme, text size and
         watch history. The Default profile always exists and the TV starts on it.</div>
       <div id="profShared" class="pnote"></div>
@@ -2030,7 +2030,7 @@ PAGE = r"""<!DOCTYPE html>
     </div>
 
     <div class="card" id="updCard">
-      <h2>Software updates</h2>
+      <h2><span class="ht">Software updates</span><a class="hl" href="/help#updates" target="_blank" rel="noopener" title="Help"><span class="hi">?</span></a></h2>
       <div id="updStatus" class="pnote"></div>
       <button class="ghost" id="updBtn" style="width:100%;margin-top:.5rem">Check for updates</button>
       <div id="updResult" class="pnote" style="min-height:1.2em;white-space:pre-line"></div>

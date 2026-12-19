@@ -49,6 +49,7 @@ HELP_PAGE = r"""<!DOCTYPE html>
  <a href="#wifi">Wi-Fi</a>
  <a href="#vpn">Remote access</a>
  <a href="#provider">IPTV provider</a>
+ <a href="#updates">Software updates</a>
  <a href="#trouble">Troubleshooting</a>
 </nav>
 
@@ -170,6 +171,8 @@ rating, cast). On the TV, OK on the sheet opens the seasons.</p>
 <ul>
  <li>Search the provider's categories and add the ones you want on the start page.</li>
  <li>You can give a category a short name (alias) for the TV.</li>
+ <li><b>Live thumbnails</b> (Settings): choose a live category and upload a picture for its tile on the TV. Channel pictures are made
+  automatically by the picture scan; without a picture a coloured square is shown.</li>
  <li>Categories with the same name are merged into one, with duplicate channels removed.</li>
 </ul>
 </section>
@@ -335,10 +338,23 @@ its key stops working at once.</p>
 <section id="provider"><h2>IPTV provider</h2>
 <p>Enter the provider address and login. You can paste the full <code>get.php?username=&hellip;&amp;password=&hellip;</code>
 link instead; then the username and password fields can stay empty. It saves automatically.</p>
+<p>The coloured dot at the top shows how the provider is doing: <b>green</b> = working, <b>orange</b> = the subscription ends within
+14 days or the lists are old, <b>red</b> = expired, blocked or not reachable, grey = not checked yet. Next to it you see the expiry date, the
+days left, and how long ago the channel, movie and series lists were updated. <b>Check now</b> asks the provider right away.</p>
 <p><b>Provider lists refresh every (hours)</b> (at least 8, default 96) controls how often the channel, movie and
 series lists are downloaded again. It only happens while nothing is playing (on the TV or streamed to a phone). Saved searches are
 checked then.</p>
 <p class="tip">The provider allows one connection at a time: the TV, the Play tab and downloads share it.</p>
+</section>
+
+<section id="updates"><h2>Software updates</h2>
+<p>Settings &gt; Software updates shows the installed version and when the box last looked for updates.</p>
+<ul>
+ <li><b>Check for updates</b> lists the changes that are waiting. <b>Install update</b> installs them; the TV program restarts, so do it
+  when nobody is watching.</li>
+ <li>With <b>Check for updates by itself every Monday night</b> on, the box installs new updates by itself on Monday around 04:00 (the TV program restarts then).</li>
+ <li><b>What's new</b> links to the list of changes on GitHub.</li>
+</ul>
 </section>
 
 <section id="trouble"><h2>Troubleshooting</h2>

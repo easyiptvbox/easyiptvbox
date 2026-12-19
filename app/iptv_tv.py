@@ -597,9 +597,25 @@ class App:
                         self.cfg, "refresh_hours", 96))))
             except Exception as e:
                 print("Provider limits check failed: %s" % e, flush=True)
+            last_try = 0.0
             while True:
                 hours = max(8.0, float(getattr(self.cfg, "refresh_hours", 96)))
-                time.sleep(hours * 3600)
+                # due `hours` after the lists were last downloaded (not after
+                # the program started, which a restart would keep postponing)
+                mts = []
+                for nm in ("provider_channels.json", "provider_movies.json",
+                           "provider_series.json"):
+                    try:
+                        mts.append(os.path.getmtime(
+                            os.path.join(iptv_config.CACHE_DIR, nm)))
+                    except OSError:
+                        pass
+                due = (min(mts) if mts else 0.0) + hours * 3600
+                due = max(due, last_try + 3600)    # after a failure: wait an hour
+                if time.time() < due:
+                    time.sleep(min(due - time.time(), 600) + 1)
+                    continue
+                last_try = time.time()
                 # wait until the box is idle (nobody watching on the TV or
                 # streaming to a phone) before refreshing
                 while (self.screen_state == SCREEN_PLAYING

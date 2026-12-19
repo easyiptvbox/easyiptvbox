@@ -1861,21 +1861,18 @@ class App:
         h = 10 if selected else 5            # thicker when selected
         xm = x0 + int((x1 - x0) * frac)
         hi = "&H4CC85A&" if selected else "&HE0E0E0&"
-        shapes = (
-            r"{\an7\pos(0,0)\bord0\shad0\p1\c&H707070&}"
-            "m %d %d l %d %d l %d %d l %d %d"
-            r"{\c%s}"
-            "m %d %d l %d %d l %d %d l %d %d"
-            r"{\c%s}"
-            "m %d %d l %d %d l %d %d l %d %d"           # marker
-            r"{\c%s}"
-            "m 64 %d l 92 %d l 64 %d"                   # play icon
-        ) % (x0, y - h, x1, y - h, x1, y + h, x0, y + h,
-             hi, x0, y - h, xm, y - h, xm, y + h, x0, y + h,
-             hi, xm - 3, y - h - 8, xm + 3, y - h - 8, xm + 3, y + h + 8,
-             xm - 3, y + h + 8,
-             hi, y - 15, y, y + 15)
-        self.player.osd_show(shapes, overlay_id=2, res=self.TL_RES)
+        # one overlay per shape: shapes in one event are placed one after the
+        # other by libass, which pushed the fill, marker and icon to the right
+        head = r"{\an7\pos(0,0)\bord0\shad0\p1\c%s}"
+        for oid, col, pts in (
+                (2, "&H707070&", ((x0, y - h), (x1, y - h), (x1, y + h), (x0, y + h))),
+                (6, hi, ((x0, y - h), (xm, y - h), (xm, y + h), (x0, y + h))),
+                (7, hi, ((xm - 3, y - h - 8), (xm + 3, y - h - 8),
+                         (xm + 3, y + h + 8), (xm - 3, y + h + 8))),
+                (8, hi, ((64, y - 15), (92, y), (64, y + 15)))):
+            shape = "m %d %d " % pts[0] + " ".join("l %d %d" % q for q in pts[1:])
+            self.player.osd_show(head % col + shape, overlay_id=oid,
+                                 res=self.TL_RES)
         col = r"{\c%s}" % hi
         self.player.osd_show(
             r"{\an6\pos(%d,%d)\fs30\bord2\shad0}%s%s"
@@ -1906,7 +1903,7 @@ class App:
             labels = ["Off"] + [self._track_label(t) for t in opts]
             title = "Subtitles"
         ass = self._ass_menu(title, labels, self.mm_index)
-        for oid in (2, 3, 4, 5):
+        for oid in (2, 3, 4, 5, 6, 7, 8):
             self.player.osd_clear(oid)
         self.player.osd_show(ass)
 

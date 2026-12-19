@@ -1675,13 +1675,13 @@ PAGE = r"""<!DOCTYPE html>
   .del { background:var(--errbg); border:none; color:var(--errtx); border-radius:8px;
          padding:.4rem .7rem; cursor:pointer; font-size:.85rem; }
   #config .card > h2 { cursor:pointer; display:flex; align-items:center; justify-content:space-between; user-select:none; margin-bottom:.4rem; }
-  #config .card > h2::after { content:'\25BE'; color:var(--dim); font-size:1rem; margin-left:.6rem; transition:transform .15s; }
+  #config .card > h2::after { content:'\25BE'; color:var(--dim); font-size:1rem; order:-1; margin-right:.7rem; transition:transform .15s; }
   #config #profCard > h2::after { content:none; }
   #config .card.collapsed > h2 { margin-bottom:0; }
   #config .card.collapsed > h2::after { transform:rotate(-90deg); }
   #config .card.collapsed > :not(h2) { display:none !important; }
   #play .card.pcol > h2 { cursor:pointer; display:flex; align-items:center; justify-content:space-between; user-select:none; margin-bottom:.4rem; }
-  #play .card.pcol > h2::after { content:'\25BE'; color:var(--dim); font-size:1rem; margin-left:.6rem; transition:transform .15s; }
+  #play .card.pcol > h2::after { content:'\25BE'; color:var(--dim); font-size:1rem; order:-1; margin-right:.7rem; transition:transform .15s; }
   #play .card.pcol.collapsed > h2 { margin-bottom:0; }
   #play .card.pcol.collapsed > h2::after { transform:rotate(-90deg); }
   #play .card.pcol.collapsed > :not(h2) { display:none !important; }

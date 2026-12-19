@@ -1155,7 +1155,15 @@ class ControlServer:
                                              "refresh button to load it."})
                     return
                 if query:
-                    cats = [c for c in cats if query in c["name"].lower()]
+                    # every word must be somewhere in the name; punctuation and
+                    # the provider's decorations (| and the star) do not matter
+                    import re, unicodedata
+                    def fold(t):
+                        t = unicodedata.normalize("NFKD", t).casefold()
+                        return re.sub(r"[^\w]+", " ", t).strip()
+                    words = fold(query).split()
+                    cats = [c for c in cats
+                            if all(w in fold(c["name"]) for w in words)]
                 self._send(200, {"count": len(cats), "categories": cats})
 
             def _handle_provider_movies(self):

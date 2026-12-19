@@ -15,6 +15,7 @@ Changes and fixes per week, latest on top (last 10 weeks).
 - **Help icons**: the Settings cards Profile, Movie folders, Live thumbnails, Manage profiles and Software updates now have a ? icon too, and there is a new help section about software updates. The help for the IPTV provider explains the status dot.
 - **Open/close arrow on the left**: the small arrow on the Settings and Play cards is now on the left of the title, so it is no longer easy to hit the ? help icon by mistake when you open or close a card.
 - **Time line in the movie menu**: the green bar, the marker and the play symbol were drawn too far to the right. They now sit where they should: the play symbol on the left, and the green bar and marker at the current position.
+- **Finding provider categories**: searching for a live category in Settings now matches every word separately and ignores the provider's decorations, so "uk sport" finds "|UK| ✪ SPORTS" (before, the words had to follow each other exactly).
 - **TV crash**: fixed a rare crash of the TV program (it restarted by itself) when the power menu was shown after the Remote or Help page.
 - **Plain screensaver**: the animated screensavers (fireplace, Christmas tree, Pink bow) are gone. The screensaver is now a plain black screen with a small clock that moves a little every minute, for every theme. It uses almost no power, so the box stays cooler. The themes keep their own look on the TV menus.
 

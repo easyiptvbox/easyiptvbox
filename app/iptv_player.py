@@ -24,6 +24,12 @@ class Player:
         self._ov = {}              # id -> (ass text, (res_x, res_y)) currently shown
         self._ov_n = 0
         self._ov_at = 0.0
+        self._req_id = 100
+        self._last_ipc_ok = 0.0
+
+    def _next_req_id(self):
+        self._req_id = (self._req_id + 1) % 1000000 + 100
+        return self._req_id
 
     def is_running(self):
         return self.proc is not None and self.proc.poll() is None
@@ -73,8 +79,36 @@ class Player:
                 except OSError:
                     pass
 
+    def _load_file(self, url, start=0, alang=None, slang=None, want_subs=True,
+                   audio_delay=0.0):
+        """Replace the current stream in an already-running mpv instance via
+        IPC `loadfile` (avoids process respawn and DRM teardown on channel zap)."""
+        opts = []
+        if alang:
+            opts.append("alang=" + str(alang))
+        if want_subs and slang:
+            opts.append("slang=" + str(slang))
+            opts.append("sid=auto")
+        else:
+            opts.append("sid=no")
+        if start and start > 0:
+            opts.append("start=+%d" % int(start))
+        if audio_delay:
+            opts.append("audio-delay=%.3f" % float(audio_delay))
+        else:
+            opts.append("audio-delay=0")
+        opts.append("volume=%d" % int(self.volume))
+        opts.append("mute=%s" % ("yes" if self.muted else "no"))
+        # Clear any active overlay before switching
+        self.osd_clear()
+        self._last_ipc_ok = time.time()
+        if opts:
+            return bool(self._command("loadfile", url, "replace", -1,
+                                      ",".join(opts)))
+        return bool(self._command("loadfile", url, "replace"))
+
     def play(self, url, start=0, alang=None, slang=None, want_subs=True,
-             live=False, audio_delay=0.0):
+             live=False, audio_delay=0.0, reuse=True):
         """Start (or replace) playback of a stream URL fullscreen.
 
         start:  seconds to seek to on load (resume).
@@ -84,9 +118,16 @@ class Player:
         live:   True for live TV -> keep a back-buffer so the user can pause
                 and rewind (timeshift).
         audio_delay: seconds to shift audio vs video (negative = audio earlier).
+        reuse:  True to switch streams via IPC `loadfile` when mpv is already
+                running in the same mode (live vs movie).
         """
+        want_live = bool(live)
+        if reuse and self.is_running() and self.is_live == want_live:
+            if self._load_file(url, start=start, alang=alang, slang=slang,
+                               want_subs=want_subs, audio_delay=audio_delay):
+                return
         self.stop()
-        self.is_live = bool(live)
+        self.is_live = want_live
         try:
             if os.path.exists(IPC_SOCKET):
                 os.remove(IPC_SOCKET)
@@ -116,9 +157,9 @@ class Player:
             "--demuxer-max-bytes=150M",
             "--demuxer-readahead-secs=20",
             # Audio output: use ALSA straight to the connected HDMI with a
-            # large buffer so the vc4 HDMI PCM doesn't underrun.
+            # moderate buffer to keep zap/seek latency low without underruns.
             "--ao=alsa",
-            "--audio-buffer=0.5",
+            "--audio-buffer=0.2",
             "--audio-fallback-to-null=yes",
             "--force-window=yes",
             "--idle=yes",
@@ -208,7 +249,7 @@ class Player:
         except (BlockingIOError, InterruptedError):
             pass
         except OSError:
-            raise
+            pass
         finally:
             try:
                 s.settimeout(1.0)
@@ -239,15 +280,19 @@ class Player:
     def get_property(self, name, default=None):
         """Query an mpv property and return its value (or default).
 
-        Bounded to ~1s total so a wedged mpv IPC can never stall the caller
-        (and thus the UI main loop) for long. On any error/timeout the cached
-        socket is dropped so the next call reconnects fresh."""
+        Uses a unique request_id per call and drains stale replies first so a
+        late reply from a timed-out query can never corrupt the next call.
+        Bounded to ~1s total so a wedged mpv IPC can never stall the caller.
+        On any error/timeout the cached socket is dropped so the next call
+        reconnects fresh."""
         s = self._connect()
         if not s:
             return default
+        rid = self._next_req_id()
         try:
+            self._drain(s)
             req = json.dumps({"command": ["get_property", name],
-                              "request_id": 42}) + "\n"
+                              "request_id": rid}) + "\n"
             s.sendall(req.encode())
             s.settimeout(0.4)
             deadline = time.time() + 1.0
@@ -270,7 +315,8 @@ class Player:
                         j = json.loads(line)
                     except ValueError:
                         continue
-                    if j.get("request_id") == 42 and "error" in j:
+                    if j.get("request_id") == rid and "error" in j:
+                        self._last_ipc_ok = time.time()
                         if j.get("error") == "success":
                             return j.get("data", default)
                         return default
@@ -480,10 +526,15 @@ class Player:
         self._command("cycle", "mute")
 
     def _remember_audio(self):
-        """Keep the volume / mute of the running mpv (best effort)."""
+        """Keep the volume / mute of the running mpv (best effort).
+        Skipped if IPC has gone unresponsive so stop() never stalls."""
         if not self.is_running():
             return
+        if self._last_ipc_ok and time.time() - self._last_ipc_ok > 15:
+            return
         v = self.get_property("volume", None)
+        if v is None:
+            return
         m = self.get_property("mute", None)
         if isinstance(v, (int, float)):
             self.volume = max(0, min(130, int(round(v))))

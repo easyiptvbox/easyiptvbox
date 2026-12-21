@@ -227,8 +227,11 @@ class App:
         # live-channel thumbnail scanning
         self.thumbs = iptv_thumbs.ThumbScanner()
         self.show_thumbs = False        # thumbnail grid view for current category
-        self._thumb_surfaces = {}       # url -> pygame.Surface (loaded lazily)
-        self._poster_surfaces = {}      # (url, w, h) -> scaled poster surface
+        from collections import OrderedDict
+        self._thumb_surfaces = OrderedDict()   # url -> (mtime, Surface), LRU
+        self._poster_surfaces = OrderedDict()  # (url, w, h, cover) -> (mtime, Surface), LRU
+        self._menu_cache_sig = None
+        self._menu_cache_surf = None
         self.scan_menu = False          # "rescan all / only new" prompt open
         self.sm_index = 0               # selected item in the scan prompt
         # movie overlay menu state (only used while watching a movie)
@@ -439,9 +442,13 @@ class App:
         self.message_until = time.time() + seconds
 
     def _show_volume(self):
-        """Volume 0-10 (or Mute), on the picture while something plays."""
-        text = ("Mute" if self.player.muted
-                else "Volume %d" % round(self.player.volume / 10.0))
+        """Volume 0-10 (or Mute) with a compact bar, over video while playing."""
+        if self.player.muted:
+            text = "Mute"
+        else:
+            step = max(0, min(10, int(round(self.player.volume / 10.0))))
+            bar = "\u2588" * step + "\u2591" * (10 - step)
+            text = "Volume %d  %s" % (step, bar)
         self.notify(text)
         if self.player.is_running():
             self.player.osd_message(text)
@@ -3374,7 +3381,30 @@ class App:
         self._idle_since = 0
         self._launch(self.current_channel.url, live=True)
         self.screen_state = SCREEN_PLAYING
-        self.overlay_until = 0
+        self._show_zap_banner(self.current_channel)
+
+    def _show_zap_banner(self, ch, seconds=3.0):
+        """Show a brief channel name + now/next EPG banner after zapping."""
+        if ch is None:
+            return
+        self.overlay_until = time.time() + seconds
+        lines = [r"{\an7}{\pos(70,50)}{\bord3}{\shad0}{\1c&HFFFFFF&}"
+                 r"{\3c&H000000&}{\fs44}{\b1}%s{\b0}" % self._ass_escape(ch.name)]
+        try:
+            cur, nxt = self.epg.now_next(ch.tvg_id, ch.name)
+        except Exception:
+            cur, nxt = None, None
+        if cur:
+            hhmm = time.strftime("%H:%M", time.localtime(cur[0]))
+            title = " ".join(str(cur[2]).split())[:52]
+            lines.append(r"{\fs32}{\1c&H4CC85A&}Now %s  %s"
+                         % (hhmm, self._ass_escape(title)))
+        if nxt:
+            hhmm = time.strftime("%H:%M", time.localtime(nxt[0]))
+            title = " ".join(str(nxt[2]).split())[:52]
+            lines.append(r"{\fs28}{\1c&HD0D0D0&}Next %s  %s"
+                         % (hhmm, self._ass_escape(title)))
+        self.player.osd_show(r"\N".join(lines), overlay_id=1)
 
     def _launch(self, url, **kwargs):
         """Show a loading screen, release DRM, then start mpv."""
@@ -3401,7 +3431,6 @@ class App:
             self.surface.blit(msg, (self.W // 2 - msg.get_width() // 2,
                                     self.H // 2 - msg.get_height() // 2))
             pygame.display.flip()
-            time.sleep(0.3)
             self._release_display()
         self.player.play(url, **kwargs)
 
@@ -3498,20 +3527,40 @@ class App:
             return
         self.surface.fill(BG)
         self._ox = 0
-        if (self.cfg.theme in ("fireplace", "christmas", "pink")
+        anim = (self.cfg.theme in ("fireplace", "christmas", "pink")
                 and not self.cfg.simple_mode
-                and self.screen_state in SAVER_STATES):
+                and self.screen_state in SAVER_STATES)
+        if anim:
             if self.cfg.theme == "fireplace":
                 self._draw_glow()
             elif self.cfg.theme == "pink":
                 self._draw_pink_sky(time.time(), 40, 0.9)
             else:
                 self._draw_snow(time.time(), 34, 0.55)
+            # Reuse the cached transparent foreground layer on animation-only
+            # ticks so static menus don't re-render text & posters at 6 fps.
+            if (getattr(self, "_only_anim", False)
+                    and getattr(self, "_fg_cache", None) is not None
+                    and self._fg_cache.get_size() == (self.W, self.H)):
+                self.surface.blit(self._fg_cache, (0, 0))
+                self._draw_message()
+                return
+            real_surf = self.surface
+            fg = pygame.Surface((self.W, self.H), pygame.SRCALPHA)
+            fg.fill((0, 0, 0, 0))
+            self.surface = fg
+        else:
+            real_surf = None
+            self._fg_cache = None
         if self.cfg.simple_mode and self.screen_state in SIMPLE_FALLBACK:
+            if real_surf is not None:
+                self.surface = real_surf
             self._draw_simple_msg("Starting...")      # never show the menus
             self._draw_message()
             return
         if self.screen_state == SCREEN_SIMPLE_MSG:
+            if real_surf is not None:
+                self.surface = real_surf
             self._draw_simple_msg()
             self._draw_message()
             return
@@ -3585,6 +3634,10 @@ class App:
             self._draw_addcat()
         elif self.screen_state == SCREEN_WIFI_CONNECT:
             self._draw_wifi_connect()
+        if real_surf is not None:
+            self._fg_cache = self.surface
+            self.surface = real_surf
+            self.surface.blit(self._fg_cache, (0, 0))
         self._draw_message()
 
     def _draw_loading(self):
@@ -3643,6 +3696,20 @@ class App:
                 self.surface.blit(
                     t2, tpos, (0, 0, int(t2.get_width() * part),
                                t2.get_height()))
+        # slim scrollbar and item counter when the list scrolls
+        if len(items) > visible:
+            bar_x = left + w + 14
+            bar_h = visible * row_h - 12
+            pygame.draw.rect(self.surface, PANEL, (bar_x, top, 8, bar_h),
+                             border_radius=4)
+            thumb_h = max(24, int(bar_h * visible / float(len(items))))
+            max_start = max(1, len(items) - visible)
+            thumb_y = top + int((bar_h - thumb_h) * start / float(max_start))
+            pygame.draw.rect(self.surface, ACCENT, (bar_x, thumb_y, 8, thumb_h),
+                             border_radius=4)
+            cnt = self.f_hint.render("%d / %d" % (sel + 1, len(items)), True, DIM)
+            self.surface.blit(cnt, (self.W - int(self.W * 0.03) - cnt.get_width(),
+                                    self.H - cnt.get_height() - 20))
         self._draw_hint(hint)
 
     def _poster_surface(self, src, w, h, cover=False):
@@ -3663,6 +3730,8 @@ class App:
         key = (path, w, h, cover)
         hit = self._poster_surfaces.get(key)
         if hit and hit[0] == mt:
+            if hasattr(self._poster_surfaces, "move_to_end"):
+                self._poster_surfaces.move_to_end(key)
             return hit[1]
         try:
             img = pygame.image.load(path).convert()
@@ -3680,9 +3749,13 @@ class App:
                     img, (max(1, int(iw * k)), max(1, int(ih * k))))
         except Exception:
             return None
-        if len(self._poster_surfaces) > 200:
-            self._poster_surfaces.clear()
         self._poster_surfaces[key] = (mt, surf)
+        if hasattr(self._poster_surfaces, "move_to_end"):
+            self._poster_surfaces.move_to_end(key)
+            while len(self._poster_surfaces) > 200:
+                self._poster_surfaces.popitem(last=False)
+        elif len(self._poster_surfaces) > 200:
+            self._poster_surfaces.clear()
         return surf
 
     def _text_tile(self, rect, name, bg, fg):
@@ -3822,7 +3895,8 @@ class App:
         pages = (n + per_page - 1) // per_page
         if pages > 1:
             cur = start // per_page + 1
-            t = self.f_hint.render("%d/%d" % (cur, pages), True, DIM)
+            label = "%d/%d  (%d/%d)" % (cur, pages, sel + 1, n)
+            t = self.f_hint.render(label, True, DIM)
             m = int(self.W * 0.03)
             ty = self.H - t.get_height() - 20
             tx = self.W - m - t.get_width()
@@ -4689,12 +4763,20 @@ class App:
             return None
         cached = self._thumb_surfaces.get(url)
         if cached and cached[0] == mtime:
+            if hasattr(self._thumb_surfaces, "move_to_end"):
+                self._thumb_surfaces.move_to_end(url)
             return cached[1]
         try:
             surf = pygame.image.load(path).convert()
         except Exception:
             return None
         self._thumb_surfaces[url] = (mtime, surf)
+        if hasattr(self._thumb_surfaces, "move_to_end"):
+            self._thumb_surfaces.move_to_end(url)
+            while len(self._thumb_surfaces) > 250:
+                self._thumb_surfaces.popitem(last=False)
+        elif len(self._thumb_surfaces) > 250:
+            self._thumb_surfaces.clear()
         return surf
 
     def _draw_channels(self):
@@ -5149,6 +5231,12 @@ class App:
                 self._last_saved_pos = time.time()
 
             self.player.osd_tick()            # keep menus / banners drawn
+            if (self.screen_state == SCREEN_PLAYING and self.overlay_until
+                    and not getattr(self, "_live_paused", False)
+                    and self.movie_menu is None
+                    and time.time() >= self.overlay_until):
+                self.overlay_until = 0
+                self.player.osd_clear(1)
             self._jump_tick()
             self._saver_tick()
             self._live_idle_tick()
@@ -5179,7 +5267,8 @@ class App:
                 now = time.time()
                 if now - getattr(self, "_last_health_check", 0) > 5:
                     self._last_health_check = now
-                    if self.player.is_responsive():
+                    recent_ok = (now - getattr(self.player, "_last_ipc_ok", 0) < 4.5)
+                    if recent_ok or self.player.is_responsive():
                         self._unresponsive_since = 0
                     else:
                         if not getattr(self, "_unresponsive_since", 0):
@@ -5357,7 +5446,11 @@ class App:
                 if getattr(self, "_shutting_down", False):
                     sig = getattr(self, "_last_sig", None)   # keep shutdown image
                 if sig != getattr(self, "_last_sig", None):
+                    base_sig = sig[:-1]
+                    prev_sig = getattr(self, "_last_sig", None)
                     self._last_sig = sig
+                    self._only_anim = (prev_sig is not None
+                                       and prev_sig[:-1] == base_sig)
                     self._draw()
                     pygame.display.flip()
                 # short sleep to yield the CPU while staying responsive

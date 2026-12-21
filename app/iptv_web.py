@@ -164,8 +164,6 @@ class ControlServer:
                 pass  # keep the journal quiet
 
             def _is_remote(self):
-                if getattr(self.server, "is_tunnel", False):
-                    outer.tunnel_last = time.time()
                 """True for WireGuard clients and for the TCP-mode tunnel
                 (its own loopback port)."""
                 import iptv_remote
@@ -508,6 +506,8 @@ class ControlServer:
             def _enter(self, method):
                 """Pick this request's profile and enforce its PIN."""
                 import urllib.parse as up
+                if getattr(self.server, "is_tunnel", False):
+                    outer.tunnel_last = time.time()
                 path, _, qs = self.path.partition("?")
                 q = up.parse_qs(qs)
                 pid = (self.headers.get("X-Profile") or
@@ -1572,7 +1572,7 @@ PAGE = r"""<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <script>document.documentElement.dataset.theme="__THEME__";</script>
 <title>TV Remote</title>
 <style>
@@ -1626,6 +1626,11 @@ PAGE = r"""<!DOCTYPE html>
          padding:.5rem .9rem; border-radius:10px; font-size:1rem; cursor:pointer; }
   .tab.active { background:var(--accent); }
   main { padding:1rem; max-width:520px; margin:0 auto; }
+  @media (max-width:600px) {
+    header { padding:.5rem .6rem; gap:.4rem; flex-wrap:nowrap; }
+    header h1 { display:none; }
+    .tab { flex:1; padding:.65rem .5rem; font-size:1.05rem; min-height:44px; text-align:center; }
+  }
   section { display:none; } section.active { display:block; }
 
   /* Remote */

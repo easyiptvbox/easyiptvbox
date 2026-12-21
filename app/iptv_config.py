@@ -4,6 +4,7 @@ import sys
 import time
 import gzip
 import json
+import threading
 import urllib.request
 import urllib.parse
 import xml.etree.ElementTree as ET
@@ -320,6 +321,31 @@ def _parse_provider(prov):
     return base, user, pw
 
 
+def _write_json_atomic(path, data):
+    """Atomically write JSON to `path` via a unique temp file + os.replace."""
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    tmp = "%s.%d.%d.tmp" % (path, os.getpid(), threading.get_ident())
+    try:
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            if os.path.exists(tmp):
+                os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def _stream_url(base, kind, username, password, stream_id, ext):
+    return "%s/%s/%s/%s/%s.%s" % (
+        base, kind,
+        urllib.parse.quote(str(username), safe=""),
+        urllib.parse.quote(str(password), safe=""),
+        stream_id, ext)
+
+
 def load_xtream(prov):
     base, username, password = _parse_provider(prov)
     if not base or not username or not password:
@@ -342,8 +368,7 @@ def load_xtream(prov):
         if only and cname not in only:
             continue
         ext = st.get("container_extension") or "ts"
-        surl = "%s/live/%s/%s/%s.%s" % (
-            base, username, password, st["stream_id"], ext)
+        surl = _stream_url(base, "live", username, password, st["stream_id"], ext)
         ch = Channel(
             str(st.get("name", "Channel")),
             surl,
@@ -393,8 +418,7 @@ def fetch_provider_channels(prov, force=False, max_age_hours=12):
     items = []
     for st in streams:
         ext = st.get("container_extension") or "ts"
-        surl = "%s/live/%s/%s/%s.%s" % (
-            base, username, password, st["stream_id"], ext)
+        surl = _stream_url(base, "live", username, password, st["stream_id"], ext)
         items.append({
             "name": str(st.get("name", "Channel")),
             "url": surl,
@@ -406,24 +430,37 @@ def fetch_provider_channels(prov, force=False, max_age_hours=12):
     if not items:       # provider hiccup: never cache an empty list
         return items
     try:
-        with open(cache, "w", encoding="utf-8") as f:
-            json.dump(items, f)
+        _write_json_atomic(cache, items)
     except Exception:
         pass
     return items
 
 
+_chan_cache = {"mtime": None, "data": None}
+_cache_lock = threading.RLock()
+
+
 def cached_provider_channels(prov):
     """Return the provider channel snapshot from the on-disk cache only.
 
-    Does NOT hit the network (so app startup stays fast). Returns [] if there
-    is no cache yet. Use fetch_provider_channels(force=True) to (re)build it.
+    Does NOT hit the network (so app startup stays fast). Memoised by mtime
+    so repeated load_config() calls do not re-parse the large JSON file.
+    Returns [] if there is no cache yet. Use fetch_provider_channels(force=True)
+    to (re)build it.
     """
     cache = _cache_path("provider_channels.json")
     if os.path.exists(cache):
         try:
+            mt = os.path.getmtime(cache)
+            with _cache_lock:
+                if _chan_cache["mtime"] == mt and _chan_cache["data"] is not None:
+                    return _chan_cache["data"]
             with open(cache, "r", encoding="utf-8") as f:
-                return json.load(f)
+                data = json.load(f)
+            with _cache_lock:
+                _chan_cache["mtime"] = mt
+                _chan_cache["data"] = data
+            return data
         except Exception:
             return []
     # No cache yet: try a (network) fetch so the first run still works.
@@ -465,15 +502,17 @@ def movie_categories(prov=None):
     """[{id, name, count}] of the provider's movie categories (cache only),
     sorted by name. Rebuilt only when the movie list changes."""
     mt = _movies_mtime()
-    if mt is not None and _mcat_cache["mtime"] == mt and _mcat_cache["cats"]:
-        return _mcat_cache["cats"]
+    with _cache_lock:
+        if mt is not None and _mcat_cache["mtime"] == mt and _mcat_cache["cats"]:
+            return _mcat_cache["cats"]
     by = {}
     for m in cached_provider_movies(prov):
         key = (str(m.get("category_id", "")), str(m.get("group", "")))
         by[key] = by.get(key, 0) + 1
     cats = [{"id": cid, "name": name, "count": n} for (cid, name), n in by.items()]
     cats.sort(key=lambda x: x["name"].lower())
-    _mcat_cache.update(mtime=mt, cats=cats, open={})
+    with _cache_lock:
+        _mcat_cache.update(mtime=mt, cats=cats, open={})
     return cats
 
 
@@ -487,12 +526,13 @@ def movies_in_category(cat_id, name="", prov=None):
     provider's order. Loaded from the movie cache (about 0.3 s for 160 000
     movies) and remembered for the last few folders."""
     mt = _movies_mtime()
-    if _mcat_cache["mtime"] != mt:
-        _mcat_cache.update(mtime=mt, cats=[], open={})
     key = str(cat_id) or ("name:" + name)
-    hit = _mcat_cache["open"].get(key)
-    if hit is not None:
-        return hit
+    with _cache_lock:
+        if _mcat_cache["mtime"] != mt:
+            _mcat_cache.update(mtime=mt, cats=[], open={})
+        hit = _mcat_cache["open"].get(key)
+        if hit is not None:
+            return hit
     out = []
     for m in cached_provider_movies(prov):
         if (str(cat_id) and str(m.get("category_id", "")) == str(cat_id)) or \
@@ -500,9 +540,11 @@ def movies_in_category(cat_id, name="", prov=None):
             out.append({"name": _clean_movie_title(m.get("name", "")),
                         "url": str(m.get("url", "")),
                         "logo": str(m.get("logo", ""))})
-    if len(_mcat_cache["open"]) >= 4:
-        _mcat_cache["open"].pop(next(iter(_mcat_cache["open"])))
-    _mcat_cache["open"][key] = out
+    with _cache_lock:
+        if _mcat_cache["mtime"] == mt:
+            if len(_mcat_cache["open"]) >= 4:
+                _mcat_cache["open"].pop(next(iter(_mcat_cache["open"])))
+            _mcat_cache["open"][key] = out
     return out
 
 
@@ -519,11 +561,13 @@ def search_cached(fname, query, limit):
         mt = os.path.getmtime(path)
     except OSError:
         return 0, []
-    ent = _search_idx.get(fname)
+    with _cache_lock:
+        ent = _search_idx.get(fname)
     if ent is None or ent[0] != mt:
         data = _read_cache_file(fname) or []
         ent = (mt, data, [str(x.get("name", "")).lower() for x in data])
-        _search_idx[fname] = ent
+        with _cache_lock:
+            _search_idx[fname] = ent
     _, data, low = ent
     words = query.lower().split()
     out = []
@@ -592,8 +636,7 @@ def fetch_provider_movies(prov, force=False, max_age_hours=24):
     items = []
     for st in streams:
         ext = st.get("container_extension") or "mp4"
-        surl = "%s/movie/%s/%s/%s.%s" % (
-            base, username, password, st["stream_id"], ext)
+        surl = _stream_url(base, "movie", username, password, st["stream_id"], ext)
         items.append({
             "name": str(st.get("name", "Movie")),
             "url": surl,
@@ -605,8 +648,7 @@ def fetch_provider_movies(prov, force=False, max_age_hours=24):
     if not items:       # provider hiccup: never cache an empty list
         return items
     try:
-        with open(cache, "w", encoding="utf-8") as f:
-            json.dump(items, f)
+        _write_json_atomic(cache, items)
     except Exception:
         pass
     return items
@@ -667,8 +709,7 @@ def fetch_provider_series(prov, force=False, max_age_hours=24):
     if not items:       # provider hiccup: never cache an empty list
         return items
     try:
-        with open(cache, "w", encoding="utf-8") as f:
-            json.dump(items, f)
+        _write_json_atomic(cache, items)
     except Exception:
         pass
     return items
@@ -715,7 +756,7 @@ def fetch_series_episodes(prov, series_id, force=False, max_age_hours=24):
         for ep in episodes_by_season[skey]:
             ext = ep.get("container_extension") or "mp4"
             eid = ep.get("id")
-            url = "%s/series/%s/%s/%s.%s" % (base, username, password, eid, ext)
+            url = _stream_url(base, "series", username, password, eid, ext)
             num = ep.get("episode_num")
             title = ep.get("title") or ("Episode %s" % num)
             try:
@@ -736,8 +777,7 @@ def fetch_series_episodes(prov, series_id, force=False, max_age_hours=24):
 
     result = {"seasons": seasons}
     try:
-        with open(cache, "w", encoding="utf-8") as f:
-            json.dump(result, f)
+        _write_json_atomic(cache, result)
     except Exception:
         pass
     return result
@@ -758,8 +798,7 @@ def _limits_read():
 
 
 def _limits_write(d):
-    with open(_cache_path("provider_limits.json"), "w", encoding="utf-8") as f:
-        json.dump(d, f)
+    _write_json_atomic(_cache_path("provider_limits.json"), d)
 
 
 def check_provider_account(prov):
@@ -872,7 +911,7 @@ class EPG:
             self.mapping = iptv_epg.load_map()
             if os.path.exists(iptv_epg.GUIDE_PATH):
                 with open(iptv_epg.GUIDE_PATH, "rb") as f:
-                    self._parse_into(f.read(), merged)
+                    self._parse_into(f, merged)
         except Exception as e:
             print("Auto-EPG load failed: %s" % e, file=sys.stderr)
         if merged:
@@ -910,17 +949,22 @@ class EPG:
             return 0
 
     def _parse_into(self, raw, merged):
-        root = ET.fromstring(raw)
-        for prog in root.iter("programme"):
-            cid = prog.get("channel", "")
-            if not cid:
+        import io
+        touched = set()
+        src = raw if hasattr(raw, "read") else io.BytesIO(raw)
+        for _event, elem in ET.iterparse(src, events=("end",)):
+            if elem.tag != "programme":
                 continue
-            start = self._parse_time(prog.get("start", ""))
-            stop = self._parse_time(prog.get("stop", ""))
-            title_el = prog.find("title")
-            title = title_el.text if title_el is not None and title_el.text else ""
-            merged.setdefault(cid, []).append((start, stop, title))
-        for cid in merged:
+            cid = elem.get("channel", "")
+            if cid:
+                start = self._parse_time(elem.get("start", ""))
+                stop = self._parse_time(elem.get("stop", ""))
+                title_el = elem.find("title")
+                title = title_el.text if title_el is not None and title_el.text else ""
+                merged.setdefault(cid, []).append((start, stop, title))
+                touched.add(cid)
+            elem.clear()
+        for cid in touched:
             merged[cid].sort()
 
     def _resolve(self, tvg_id, name=""):

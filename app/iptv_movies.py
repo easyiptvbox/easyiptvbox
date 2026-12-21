@@ -105,16 +105,23 @@ class MovieState:
 
     def save_position(self, url, pos, duration=0):
         self._sync(force=True)
+        changed = False
         if duration and pos and pos >= duration * self.WATCHED_RATIO:
-            self.mark_watched(url)
+            if url and url not in self._watched_set():
+                self._watched_set().add(url)
+                self._data["watched"] = sorted(self._watched_set())
+                changed = True
         # If we're within the last 90s (or before 15s), treat as "finished"
         # / "not really started" and forget it, so we don't nag to resume.
         if duration and pos >= duration - 90:
-            self._data["positions"].pop(url, None)
+            if self._data["positions"].pop(url, None) is not None:
+                changed = True
         elif pos is not None and pos > 15:
             self._data["positions"][url] = {
                 "pos": float(pos), "duration": float(duration or 0)}
-        self._persist()
+            changed = True
+        if changed:
+            self._persist()
 
     def clear_position(self, url):
         self._sync(force=True)
@@ -125,6 +132,7 @@ class MovieState:
     @property
     def audio_langs(self):
         """Audio languages chosen before, most recent first."""
+        self._sync()
         p = self._data["prefs"]
         lst = [l for l in (p.get("audio_langs") or []) if l]
         old = p.get("audio_lang")
@@ -141,6 +149,7 @@ class MovieState:
     @property
     def sub_langs(self):
         """Subtitle languages chosen before, most recent first."""
+        self._sync()
         p = self._data["prefs"]
         lst = [l for l in (p.get("sub_langs") or []) if l]
         old = p.get("sub_lang")

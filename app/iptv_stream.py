@@ -12,6 +12,7 @@ that prefix are answered from the cache first.
 The provider allows ONE connection at a time, so while a device is streaming
 the TV must not play (see busy()).
 """
+import collections
 import hashlib
 import json
 import os
@@ -24,6 +25,8 @@ from iptv_config import CACHE_DIR, CONFIG_PATH
 import iptv_livepics as _lp
 
 PREFIX_BYTES = 20 * 1024 * 1024
+MAX_CACHE_BYTES = 1024 * 1024 * 1024   # 1 GB global cap for prefix cache
+MAX_EXTRA_ITEMS = 2000                 # bound in-memory resolved item cache
 STREAM_DIR = os.path.join(CACHE_DIR, "stream")
 UA = "IPTVPlayer/1.0"
 CHUNK = 256 * 1024
@@ -53,8 +56,12 @@ def set_notify(fn):
 
 def busy(grace=6):
     """True while a device is streaming (or was, within `grace` seconds)."""
-    return (_active > 0 or (time.time() - _last_activity) < grace
-            or _hls.get("alive", False))
+    with _lock:
+        active = _active
+        last = _last_activity
+    with _hls_lock:
+        hls_alive = _hls.get("alive", False)
+    return active > 0 or (time.time() - last) < grace or hls_alive
 
 
 def movie_id(url):
@@ -73,7 +80,24 @@ def _item(kind, name, url):
 
 _regs = {}                 # profile id -> {"key","items","catalog","posters"}
 _reg_lock = threading.Lock()
-_extra = {}                 # episodes registered when listed
+_extra = collections.OrderedDict()  # episodes / folder movies registered when listed
+_extra_lock = threading.Lock()
+
+
+def _extra_put(item):
+    with _extra_lock:
+        _extra[item["id"]] = item
+        _extra.move_to_end(item["id"])
+        while len(_extra) > MAX_EXTRA_ITEMS:
+            _extra.popitem(last=False)
+
+
+def _extra_get(item_id):
+    with _extra_lock:
+        it = _extra.get(item_id)
+        if it is not None:
+            _extra.move_to_end(item_id)
+        return it
 
 
 def _registry(pid=None):
@@ -193,7 +217,7 @@ def folder_page(key, offset=0, limit=60, q=""):
     out = []
     for m in ms[offset:offset + limit]:
         it = _item("movie", m["name"], m["url"])
-        _extra[it["id"]] = it
+        _extra_put(it)
         u = str(m.get("logo") or "")
         pid = ""
         if u.lower().startswith(("http://", "https://")):
@@ -245,7 +269,7 @@ def series_episodes(sid):
         for e in season.get("episodes", []):
             it = _item("episode", e["title"], e["url"])
             it["dur"] = int(e.get("duration") or 0)
-            _extra[it["id"]] = it
+            _extra_put(it)
             progress = 0.0
             if ms.is_watched(e["url"]):
                 progress = 1.0
@@ -271,7 +295,7 @@ def resolve(item_id, kind=None):
         it = _registry(p)[0].get(item_id)
         if it:
             break
-    it = it or _extra.get(item_id)
+    it = it or _extra_get(item_id)
     if it is None and kind in (None, "movie"):
         # after a restart: a movie that lives inside a folder
         for p in pids:
@@ -280,7 +304,7 @@ def resolve(item_id, kind=None):
                     for m in _folder_movies(fo):
                         if movie_id(m["url"]) == item_id:
                             it = _item("movie", m["name"], m["url"])
-                            _extra[item_id] = it
+                            _extra_put(it)
                             break
                 except Exception:
                     pass
@@ -306,7 +330,7 @@ def resolve(item_id, kind=None):
                     if movie_id(e["url"]) == item_id:
                         it = _item("episode", e["title"], e["url"])
                         it["dur"] = int(e.get("duration") or 0)
-                        _extra[item_id] = it
+                        _extra_put(it)
                         break
     if it and kind and it["kind"] != kind:
         return None
@@ -401,11 +425,33 @@ def cache_prefix(movie, keep_going):
 
 
 def prune_cache(keep_ids):
+    """Remove orphaned prefix files and enforce MAX_CACHE_BYTES (oldest first)."""
     try:
+        entries = []
         for name in os.listdir(STREAM_DIR):
             mid = name.split(".", 1)[0]
+            p = os.path.join(STREAM_DIR, name)
             if mid not in keep_ids:
-                os.remove(os.path.join(STREAM_DIR, name))
+                os.remove(p)
+                continue
+            if name.endswith(".bin"):
+                try:
+                    st = os.stat(p)
+                    entries.append((st.st_mtime, st.st_size, mid, p))
+                except OSError:
+                    pass
+        total = sum(s for _m, s, _id, _p in entries)
+        entries.sort()
+        while entries and total > MAX_CACHE_BYTES:
+            _m, s, mid, p = entries.pop(0)
+            try:
+                os.remove(p)
+                meta = os.path.join(STREAM_DIR, mid + ".json")
+                if os.path.exists(meta):
+                    os.remove(meta)
+            except OSError:
+                pass
+            total -= s
     except OSError:
         pass
 
@@ -636,6 +682,13 @@ def serve(handler, movie, head_only=False, download=False):
         start = rng[0] if rng else 0
         end = rng[1] if rng else None
         with _open_upstream(movie["url"], start, end) as r:
+            if not size:
+                size = _parse_total(r.headers.get("Content-Range", "")) or 0
+                if not size and not rng:
+                    try:
+                        size = int(r.headers.get("Content-Length") or 0)
+                    except ValueError:
+                        size = 0
             handler.send_response(206 if rng else 200)
             handler.send_header("Content-Type", ctype)
             handler.send_header("Accept-Ranges", "bytes")
@@ -648,12 +701,17 @@ def serve(handler, movie, head_only=False, download=False):
             handler.end_headers()
             if head_only:
                 return
+            pos = start
+            vs["start"] = vs["pos"] = start
             while True:
                 buf = r.read(CHUNK)
                 if not buf:
                     break
                 handler.wfile.write(buf)
+                pos += len(buf)
+                vs["pos"] = pos
                 _last_activity = time.time()
+                vlc_tick()
     except (BrokenPipeError, ConnectionResetError):
         log("  client closed")
     except Exception as e:
@@ -687,7 +745,7 @@ _hls_lock = threading.Lock()
 _HLS_FILE = _re.compile(r"^(index\.m3u8|init\.mp4|seg\d+\.m4s)$")
 
 
-def hls_stop():
+def hls_stop(wait=False):
     with _hls_lock:
         if not _hls["alive"]:
             return
@@ -697,6 +755,11 @@ def hls_stop():
     if proc and proc.poll() is None:
         try:
             proc.terminate()
+            if wait:
+                try:
+                    proc.wait(timeout=3)
+                except Exception:
+                    proc.kill()
         except Exception:
             pass
 
@@ -723,7 +786,7 @@ def _hls_start(item):
         if _hls["alive"] and _hls["id"] == item["id"]:
             _hls["last"] = time.time()
             return
-    hls_stop()
+    hls_stop(wait=True)
     d = os.path.join(HLS_ROOT, item["id"])
     _shutil.rmtree(HLS_ROOT, ignore_errors=True)
     os.makedirs(d, exist_ok=True)
@@ -745,12 +808,13 @@ def _hls_start(item):
 def _hls_cmd(url, d):
     return ["ffmpeg", "-nostdin", "-loglevel", "error",
             "-user_agent", UA, "-rw_timeout", "15000000",
+            "-probesize", "1000000", "-analyzeduration", "1000000",
             "-reconnect", "1", "-reconnect_streamed", "1",
             "-reconnect_delay_max", "5",
             "-i", url,
             "-map", "0:v:0?", "-map", "0:a:0?",
             "-c:v", "copy", "-c:a", "aac", "-ac", "2", "-b:a", "160k",
-            "-f", "hls", "-hls_time", "4", "-hls_list_size", "8",
+            "-f", "hls", "-hls_time", "2", "-hls_list_size", "8",
             "-hls_flags", "delete_segments+omit_endlist+independent_segments",
             "-hls_segment_type", "fmp4",
             "-hls_fmp4_init_filename", "init.mp4",

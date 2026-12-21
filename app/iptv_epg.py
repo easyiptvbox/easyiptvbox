@@ -121,10 +121,21 @@ def _country_of_epg_id(cid):
 # --------------------------------------------------------------------------
 #  Download + streaming parse
 # --------------------------------------------------------------------------
-def _open_gz_stream(url, timeout=120):
-    req = urllib.request.Request(url, headers={"User-Agent": "IPTVPlayer/1.0"})
+def _open_gz_stream(source, timeout=120):
+    if os.path.exists(source):
+        return gzip.open(source, "rb")
+    req = urllib.request.Request(source, headers={"User-Agent": "IPTVPlayer/1.0"})
     resp = urllib.request.urlopen(req, timeout=timeout)
     return gzip.GzipFile(fileobj=resp)
+
+
+def _download_gz(url, out_path, timeout=120):
+    """Download a gzipped XMLTV file once so both passes read from disk."""
+    import shutil
+    req = urllib.request.Request(url, headers={"User-Agent": "IPTVPlayer/1.0"})
+    with urllib.request.urlopen(req, timeout=timeout) as resp, \
+            open(out_path, "wb") as f:
+        shutil.copyfileobj(resp, f, length=256 * 1024)
 
 
 def _read_channels(url):
@@ -202,31 +213,9 @@ def _write_filtered_guide(url, wanted_ids, out_path):
 # --------------------------------------------------------------------------
 #  Public: build the mapping + filtered guide
 # --------------------------------------------------------------------------
-def build_auto_epg(live_channels, url=ALL_SOURCES_URL, min_score=0.5):
-    """live_channels: iterable of (tvg_id, name).
-
-    Returns (mapping, n_programmes) where mapping is:
-        { key -> epg_channel_id }
-    key is the provider tvg_id (if set) and/or the normalised name.
-    Writes the filtered guide to GUIDE_PATH and the mapping to MAP_PATH.
-    """
-    os.makedirs(CACHE_DIR, exist_ok=True)
-
-    # 1) learn all guide channels
-    epg_channels = _read_channels(url)   # {id: [names...]}
-    # precompute normalised tokens for each guide channel
-    epg_norm = []
-    for cid, names in epg_channels.items():
-        best = None
-        for nm in names:
-            nn = _norm(nm)
-            toks = set(nn.split()) if nn else set()
-            if toks and (best is None or len(toks) > len(best[1])):
-                best = (nn, toks)
-        if best:
-            country = _country_of_epg_id(cid)
-            epg_norm.append((cid, best[0], best[1], country))
-
+def _match_channels(live_channels, epg_norm, min_score=0.5):
+    """Match (tvg_id, name) pairs to guide channel ids using a token inverted
+    index so matching avoids scanning every guide channel for every TV channel."""
     def _prov_country(tvg_id):
         if tvg_id and "." in tvg_id:
             tail = tvg_id.rsplit(".", 1)[-1].lower()
@@ -234,10 +223,13 @@ def build_auto_epg(live_channels, url=ALL_SOURCES_URL, min_score=0.5):
                 return tail
         return ""
 
-    # 2) match each provider channel to the best guide channel
+    index = {}
+    for idx, (_cid, _en, etoks, _ecc) in enumerate(epg_norm):
+        for tok in etoks:
+            index.setdefault(tok, []).append(idx)
+
     mapping = {}
     wanted = set()
-    # de-duplicate provider channels by (tvg_id, normalised name)
     seen = set()
     for tvg_id, name in live_channels:
         pn = _norm(name)
@@ -248,11 +240,17 @@ def build_auto_epg(live_channels, url=ALL_SOURCES_URL, min_score=0.5):
             continue
         seen.add(key)
         ptoks = set(pn.split())
+        cand_ids = set()
+        for tok in ptoks:
+            cand_ids.update(index.get(tok, ()))
+        if not cand_ids:
+            continue
         pcc = _prov_country(tvg_id)
         want_tokens = _COUNTRY_TOKENS.get(pcc, set())
         best_id = None
         best_sc = 0.0
-        for cid, en, etoks, ecc in epg_norm:
+        for idx in cand_ids:
+            cid, en, etoks, ecc = epg_norm[idx]
             sc = _score(ptoks, pn, etoks, en)
             if sc <= 0:
                 continue
@@ -270,16 +268,60 @@ def build_auto_epg(live_channels, url=ALL_SOURCES_URL, min_score=0.5):
             if tvg_id:
                 mapping[tvg_id] = best_id
             mapping["name:" + pn] = best_id
+    return mapping, wanted
 
-    # 3) write a small guide with only the matched channels
-    n_prog = 0
-    if wanted:
-        n_prog = _write_filtered_guide(url, wanted, GUIDE_PATH)
+
+def build_auto_epg(live_channels, url=ALL_SOURCES_URL, min_score=0.5):
+    """live_channels: iterable of (tvg_id, name).
+
+    Returns (mapping, n_programmes) where mapping is:
+        { key -> epg_channel_id }
+    key is the provider tvg_id (if set) and/or the normalised name.
+    Writes the filtered guide to GUIDE_PATH and the mapping to MAP_PATH.
+    """
+    os.makedirs(CACHE_DIR, exist_ok=True)
+    tmp_gz = os.path.join(CACHE_DIR, "epg_source.xml.gz.tmp")
+    source = url
+    try:
+        if not os.path.exists(url):
+            _download_gz(url, tmp_gz)
+            source = tmp_gz
+
+        # 1) learn all guide channels
+        epg_channels = _read_channels(source)   # {id: [names...]}
+        # precompute normalised tokens for each guide channel
+        epg_norm = []
+        for cid, names in epg_channels.items():
+            best = None
+            for nm in names:
+                nn = _norm(nm)
+                toks = set(nn.split()) if nn else set()
+                if toks and (best is None or len(toks) > len(best[1])):
+                    best = (nn, toks)
+            if best:
+                country = _country_of_epg_id(cid)
+                epg_norm.append((cid, best[0], best[1], country))
+
+        # 2) match each provider channel to the best guide channel
+        mapping, wanted = _match_channels(live_channels, epg_norm, min_score)
+
+        # 3) write a small guide with only the matched channels
+        n_prog = 0
+        if wanted:
+            n_prog = _write_filtered_guide(source, wanted, GUIDE_PATH)
+    finally:
+        if source == tmp_gz and os.path.exists(tmp_gz):
+            try:
+                os.remove(tmp_gz)
+            except OSError:
+                pass
 
     try:
-        with open(MAP_PATH, "w", encoding="utf-8") as f:
+        tmp_map = MAP_PATH + ".tmp"
+        with open(tmp_map, "w", encoding="utf-8") as f:
             json.dump({"mapping": mapping, "built": time.time(),
                        "channels": len(wanted), "programmes": n_prog}, f)
+        os.replace(tmp_map, MAP_PATH)
     except Exception:
         pass
     return mapping, n_prog

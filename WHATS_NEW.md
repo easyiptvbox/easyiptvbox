@@ -2,6 +2,21 @@
 
 Changes and fixes per week, latest on top (last 10 weeks).
 
+## Week of 21 December 2026
+
+**New**
+- **Channel banner when switching live channels**: zapping to a live channel now briefly shows the channel name and the current/next TV guide programmes for 3 seconds.
+- **Volume bar**: changing the volume now shows a compact bar alongside the 0–10 number.
+- **List scrollbar & item counts**: scrolling lists on the TV now show a slim scrollbar and your position (e.g. `12 / 140`), and poster grids show your item position alongside the page number.
+
+**Improved**
+- **Faster channel switching and lower playback latency**: switching between channels in the same mode now reuses the running player instead of restarting it, drops the extra 300 ms delay before launching, and reduces the audio buffer from 0.5 s to 0.2 s.
+- **Faster live TV in the web app**: reduced ffmpeg stream probe settings and shortened HLS segments for quicker start.
+- **Lower CPU use for animated themes**: Fireplace, Christmas, and Pink themes now cache the static menu layer so background animations do not redraw all menus and posters at 6 fps.
+- **Faster & lighter TV guide updates**: the automatic TV guide downloads the source file once instead of twice, matches channels using an inverted token index, and streams the filtered guide with `iterparse`.
+- **Safer caches & reliability**: atomic JSON writes for provider caches, URL-encoded stream credentials, thread-safe memoised caches, unique IPC `request_id`s in the player, bounded LRU image/item caches, a 1 GB cap on the movie prefix cache, proper ffmpeg cleanup on HLS restart, and VLC resume saving on uncached/episode streams.
+- **Web app accessibility**: removed `maximum-scale=1, user-scalable=no` so pinch-to-zoom works on phones/tablets, and made the top tabs larger and easier to tap on narrow screens.
+
 ## Week of 14 December 2026
 
 **New**
